@@ -1,0 +1,15 @@
+{
+  "name": "POS ออกงาน · แกะดำ",
+  "short_name": "POS แกะดำ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F4F0",
+  "theme_color": "#0B6B5A",
+  "lang": "th",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
