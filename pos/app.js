@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261210b';
+  var APP_VERSION = '20261210d';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -395,6 +395,7 @@
     return p.then(function (pack) {
       if (!pack) throw new Error('ยังไม่มีเมนูของงานนี้ในเครื่อง — ต่อเน็ตแล้วกด "โหลดเมนู/ราคาใหม่"');
       S.pack = pack; S.eventId = eventId; indexPack();
+      if (pack.app_version) S.serverApp = pack.app_version;
       return kvSet('eventId', eventId);
     });
   }
@@ -446,6 +447,15 @@
     if (v === 'sell' || v === 'open') afterRenderSell();
   }
   function go(v) { S.view = v; render(); window.scrollTo(0, 0); }
+
+  // ---------- แจ้งแอปเวอร์ชันใหม่ (ERP มีแอปใหม่กว่าตัวที่เปิดอยู่)
+  function updateBanner() {
+    if (!S.serverApp || S.serverApp <= APP_VERSION) return '';
+    var tried = sessionStorage.getItem('gd_pos_upd') === S.serverApp;
+    return '<div class="note blue row wrap" style="align-items:center"><span class="grow">มีแอปเวอร์ชันใหม่ <b>v' + esc(S.serverApp) + '</b> (เครื่องนี้ v' + APP_VERSION + ')' +
+      (tried ? ' — กดแล้วยังเป็นตัวเดิม: ให้เจ้าของร้านกด "ส่งแอป POS ขึ้น GitHub" ใน ERP แล้วลองใหม่' : '') + '</span>' +
+      '<button class="btn pri" data-act="appUpdate">อัปเดตแอป</button></div>';
+  }
 
   // ---------- คู่มือ (เนื้อหา guide.json — ไฟล์เดียวกับหน้า ERP › POS ออกงาน › คู่มือ · เก็บในเครื่อง เปิดได้แม้ไม่มีเน็ต)
   function footBar() {
@@ -514,17 +524,18 @@
   function viewOpen() {
     var p = S.pack, e = p.event;
     var ch = p.channels.map(function (c) { return c.name; }).join(', ');
-    var noPP = p.channels.some(function (c) { return c.kind === 'PROMPTPAY'; }) && !p.promptpay.id;
+    var noPP = p.channels.some(function (c) { return c.kind === 'PROMPTPAY'; }) && ppMode(p.promptpay) === 'NONE';
     return topBar(e.name, e.code + ' · ' + thDate(e.start_date) + ' – ' + thDate(e.end_date), '<button class="btn" data-act="go" data-v="events">เปลี่ยนงาน</button>') +
-      '<div class="page"><div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
+      '<div class="page">' + updateBanner() + '<div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
       '<table class="t"><tr><td class="muted">เมนูที่เปิดขาย</td><td class="n b">' + p.menus.length + ' เมนู · ' + p.categories.length + ' หมวด</td></tr>' +
       '<tr><td class="muted">ท็อปปิ้ง</td><td class="n b">' + p.topping_groups.reduce(function (s, g) { return s + g.toppings.length; }, 0) + ' รายการ</td></tr>' +
       '<tr><td class="muted">โปรโมชั่นของงานนี้</td><td class="n b">' + p.promotions.length + ' โปร</td></tr>' +
       '<tr><td class="muted">ช่องทางชำระ</td><td class="n b">' + esc(ch) + '</td></tr>' +
-      '<tr><td class="muted">PromptPay</td><td class="n b">' + esc(p.promptpay.id ? p.promptpay.id + ' (' + p.promptpay.name + ')' : '— ยังไม่ตั้ง —') + '</td></tr>' +
+      '<tr><td class="muted">PromptPay</td><td class="n b">' + esc(ppMode(p.promptpay) === 'NUMBER' ? 'เลข ' + p.promptpay.id + ' (' + p.promptpay.name + ') · QR มียอดในตัว'
+        : ppMode(p.promptpay) === 'IMAGE' ? 'รูป QR ของร้าน · ลูกค้าพิมพ์ยอดเอง' : '— ยังไม่ตั้ง —') + '</td></tr>' +
       '<tr><td class="muted">เมนู/ราคาล่าสุด</td><td class="n b">' + esc(thDate(p.generated_at) + ' ' + hhmm(p.generated_at)) + '</td></tr></table></div>' +
       '<div class="card" style="display:flex;flex-direction:column;gap:12px">' +
-      (noPP ? '<div class="note">ยังไม่ได้ตั้งเลขพร้อมเพย์ใน ERP — ปุ่ม PromptPay จะสร้าง QR ไม่ได้</div>' : '') +
+      (noPP ? '<div class="note">ยังไม่ได้ตั้งเลขพร้อมเพย์หรือรูป QR ใน ERP — ปุ่ม PromptPay จะแสดง QR ไม่ได้</div>' : '') +
       '<div class="note">เมนูและราคาเก็บไว้ในเครื่องแล้ว ขายต่อได้แม้เน็ตหลุด · ถ้าเจ้าของร้านแก้ราคาใน ERP ให้กด "โหลดเมนู/ราคาใหม่" ตอนมีเน็ตก่อนเปิดร้าน</div>' +
       '<button class="btn" data-act="reloadPack">โหลดเมนู/ราคาใหม่จาก ERP</button>' +
       '<div class="muted" id="qnext">คิวถัดไปของวันนี้: …</div>' +
@@ -633,9 +644,18 @@
       discNotes(t.discounts) + '<div class="grow"></div><button class="btn pri xl" data-act="payOk"' + (ok ? '' : ' disabled') + '>ยืนยันรับเงิน</button></aside></div>';
   }
   function viewQr() {
-    var t = totals(), pp = S.pack.promptpay;
-    if (!pp.id) return topBar('PromptPay', S.pack.event.name, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับ</button>') +
-      '<div class="page"><div class="note">ยังไม่ได้ตั้งเลขพร้อมเพย์ — เจ้าของร้านตั้งที่ ERP › อีเวนต์ › POS ออกงาน › ตั้งค่า แล้วกด "โหลดเมนู/ราคาใหม่"</div></div>';
+    var t = totals(), pp = S.pack.promptpay, mode = ppMode(pp);
+    if (mode === 'NONE') return topBar('PromptPay', S.pack.event.name, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับ</button>') +
+      '<div class="page"><div class="note">ยังไม่ได้ตั้งเลขพร้อมเพย์หรือรูป QR — เจ้าของร้านตั้งที่ ERP › อีเวนต์ › POS ออกงาน › ตั้งค่า แล้วกด "โหลดเมนู/ราคาใหม่"</div></div>';
+    if (mode === 'IMAGE') {
+      // รูป QR ร้าน (Thai QR ของธนาคาร) ไม่มียอดในตัว — แสดงยอดตัวใหญ่ให้ลูกค้าพิมพ์เอง
+      return '<div class="pay-qr"><div class="pp-brand"><span>PromptPay</span> สแกนแล้วพิมพ์ยอด</div>' +
+        '<button class="qrimg" data-act="qrZoom" aria-label="ขยาย QR"><img src="' + esc(pp.image || '') + '" alt="QR ของร้าน"></button><div class="small muted">แตะรูปเพื่อขยาย</div>' +
+        '<div class="amt-ask">ลูกค้ากรุณาพิมพ์ยอด</div><div class="big-amt">฿' + money(t.total) + '</div>' + discNotes(t.discounts) +
+        '<div class="grow"></div><div class="row" style="width:100%;max-width:760px"><button class="btn lg" style="width:200px" data-act="go" data-v="sell">กลับไปแก้บิล</button>' +
+        '<button class="btn pri lg grow" data-act="payOk">เห็น SMS เงินเข้า ยอดตรงแล้ว · ยืนยันรับเงิน</button></div>' +
+        '<div class="small muted">ปุ่มสำหรับพนักงาน — QR นี้ลูกค้าพิมพ์ยอดเอง ตรวจยอดใน SMS ให้ตรง ฿' + money(t.total) + ' ก่อนกด</div></div>';
+    }
     var svg = '';
     try { svg = qrSvg(promptPayPayload(pp.type, pp.id, t.total)); } catch (e) { svg = '<div class="note">สร้าง QR ไม่ได้: ' + esc(e.message) + '</div>'; }
     return '<div class="pay-qr"><div class="pp-brand"><span>PromptPay</span> สแกนเพื่อจ่าย</div><div class="qrbox">' + svg + '</div>' +
@@ -644,6 +664,8 @@
       '<button class="btn pri lg grow" data-act="payOk">เห็น SMS เงินเข้าแล้ว · ยืนยันรับเงิน</button></div>' +
       '<div class="small muted">ปุ่มสำหรับพนักงาน — ตรวจยอดจาก SMS เงินเข้าก่อนกด</div></div>';
   }
+  /** วิธี PromptPay ของแพ็ก: NUMBER / IMAGE / NONE (แพ็กเก่าไม่มี mode → ดูจากเลข) */
+  function ppMode(pp) { return pp ? (pp.mode || (pp.id ? 'NUMBER' : 'NONE')) : 'NONE'; }
   function maskPP(id) { id = String(id); return id.length === 10 ? id.slice(0, 3) + '-xxx-' + id.slice(6) : id.slice(0, 1) + '-xxxx-xxxxx-' + id.slice(-3); }
   function viewOther() {
     var t = totals(), c = S.pay.channel;
@@ -699,7 +721,7 @@
     }).join('');
     var errNote = (S.errBills || []).length ? '<div class="note">มี ' + S.errBills.length + ' บิลที่ ERP ไม่รับ: ' + esc(S.errBills[0].sync_error) + ' — แจ้งเจ้าของร้าน (บิลยังอยู่ในเครื่อง)</div>' : '';
     return topBar('ยอดวันที่ ' + thDate(S.dayDate), S.pack.event.name + ' · ' + S.pack.event.code, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>') +
-      '<div class="page"><div class="row wrap"><button class="btn" data-act="dayShift" data-d="-1">‹ วันก่อน</button><button class="btn" data-act="dayShift" data-d="0">วันนี้</button><button class="btn" data-act="dayShift" data-d="1">วันถัดไป ›</button></div>' +
+      '<div class="page">' + updateBanner() + '<div class="row wrap"><button class="btn" data-act="dayShift" data-d="-1">‹ วันก่อน</button><button class="btn" data-act="dayShift" data-d="0">วันนี้</button><button class="btn" data-act="dayShift" data-d="1">วันถัดไป ›</button></div>' +
       '<div class="stat"><div class="card"><div class="muted">ยอดขายสุทธิ</div><div>฿' + money(sum) + '</div></div><div class="card"><div class="muted">บิล (ยกเลิก ' + (bills.length - paid.length) + ')</div><div>' + paid.length + '</div></div>' +
       '<div class="card"><div class="muted">ส่วนลด + โปรรวม</div><div>฿' + money(disc) + '</div></div></div>' +
       '<div class="cols"><div class="card"><div class="b" style="margin-bottom:6px">ตามหมวดสินค้า (ก่อนลด)</div><table class="t">' + (catRows || '<tr><td class="muted">ยังไม่มียอด</td></tr>') + '</table>' +
@@ -801,6 +823,19 @@
         else S.pay.recv = Math.min(999999, (S.pay.typed ? S.pay.recv : 0) * 10 + (+d.k));
         S.pay.typed = true; render(); return;
       case 'payOk': confirmPay(); return;
+      case 'appUpdate':
+        // ล้างไฟล์แอปที่เก็บไว้ (ไม่แตะบิลใน IndexedDB) แล้วโหลดใหม่จากเน็ต — กดตอนมีเน็ตเท่านั้น
+        if (navigator.onLine === false) { toast('ต้องมีเน็ตก่อนอัปเดต', true); return; }
+        if (S.cart.length && !confirm('มีบิลที่ยังไม่จ่ายค้างอยู่ (เก็บไว้ให้หลังอัปเดต) — อัปเดตเลย?')) return;
+        try { sessionStorage.setItem('gd_pos_upd', S.serverApp); } catch (e) {}
+        toast('กำลังอัปเดตแอป…');
+        Promise.resolve(window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('gdpos-') === 0; }).map(function (k) { return caches.delete(k); })); }) : null)
+          .then(function () { return navigator.serviceWorker ? navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }) : null; })
+          .catch(function () {}).then(function () { location.reload(); });
+        return;
+      case 'qrZoom':
+        sheetRoot.innerHTML = '<div class="overlay" data-act="overlay" style="background:rgba(0,0,0,.85)"><button class="qrzoom" data-act="closeSheet" aria-label="ปิด"><img src="' + esc(S.pack.promptpay.image || '') + '" alt="QR ของร้าน"></button></div>';
+        return;
       case 'nextBill': go('sell'); afterRenderSell(); return;
       case 'syncNow': sync(true).then(render); render(); return;
       case 'export': exportFile(); return;
@@ -847,7 +882,7 @@
       if (!S.pack) { go('events'); loadEvents().then(render); return; }
       go(S.cart.length ? 'sell' : 'open'); afterRenderSell();
       if (S.pending && S.token) sync(false);
-      else api('GET', '/ping');   // เช็กออนไลน์
+      else api('GET', '/ping').then(function (r) { if (r.ok && r.data && r.data.app_version) { S.serverApp = r.data.app_version; if (S.view === 'open' || S.view === 'day') render(); } });   // เช็กออนไลน์ + เวอร์ชันแอป
     }).catch(function (e) { S.fatal = e.message; go('fatal'); });
   }
   start();
