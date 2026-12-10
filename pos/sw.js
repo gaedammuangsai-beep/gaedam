@@ -4,9 +4,9 @@
  * อัปเดต: เปลี่ยน VERSION ทุกครั้งที่แก้ไฟล์แอป — มีเน็ตเมื่อไรเครื่องจะโหลดชุดใหม่ (ข้อมูลบิลอยู่ใน IndexedDB ไม่หาย)
  */
 'use strict';
-var VERSION = 'gdpos-20261210b';
-var FILES = ['./', './index.html', './app.css?v=20261210b', './app.js?v=20261210b', './qrcode.js?v=1.4.4',
-  './manifest.webmanifest', './guide.json?v=20261210b', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+var VERSION = 'gdpos-20261210d';
+var FILES = ['./', './index.html', './app.css?v=20261210d', './app.js?v=20261210d', './qrcode.js?v=1.4.4',
+  './manifest.webmanifest', './guide.json?v=20261210d', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
