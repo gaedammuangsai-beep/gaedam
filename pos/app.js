@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261210d';
+  var APP_VERSION = '20261211f';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -28,12 +28,31 @@
     var h = Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
     return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
   }
+  // ---- SweetAlert2 (ไฟล์ในแอป sweetalert2.min.js — ใช้ได้ออฟไลน์) : ทุก popup / ยืนยัน / แจ้งเตือน (10/12/2026 Sun)
+  var SW = window.Swal ? Swal.mixin({
+    confirmButtonColor: '#8B0000', cancelButtonColor: '#9a8f80', denyButtonColor: '#B54708', reverseButtons: true,
+    heightAuto: false, returnFocus: false, customClass: { popup: 'gd-swal' }, cancelButtonText: 'ยกเลิก'
+  }) : null;
+  var TOAST = window.Swal ? Swal.mixin({ toast: true, position: 'top', showConfirmButton: false, timerProgressBar: true, customClass: { popup: 'gd-toast' } }) : null;
   var toastTimer;
   function toast(msg, isErr) {
+    // Swal เปิดได้ทีละอัน — ถ้ามี popup ค้างอยู่ (เช่น กำลังเลือกท็อปปิ้ง) ใช้แถบแจ้งเตือนเดิม ไม่ให้ toast ปิด popup ทิ้ง
+    if (TOAST && !popupOpen()) { TOAST.fire({ icon: isErr ? 'error' : 'success', title: msg, timer: isErr ? 5000 : 2000 }); return; }
     var t = document.getElementById('toast');
     t.textContent = msg; t.className = 'show' + (isErr ? ' err' : '');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.className = ''; }, isErr ? 5000 : 2200);
   }
+  /** ถามยืนยัน → Promise<boolean> */
+  function ask(title, html, okText, danger) {
+    if (!SW) return Promise.resolve(window.confirm(title));
+    return SW.fire({ icon: danger ? 'warning' : 'question', title: title, html: html || '', showCancelButton: true,
+      confirmButtonText: okText || 'ตกลง', confirmButtonColor: danger ? '#C2410C' : '#8B0000' }).then(function (r) { return r.isConfirmed; });
+  }
+  /** รูปพอดีกรอบ: รูปจริงแสดงครบ (contain) ทับบนพื้นหลังเบลอจากรูปเดียวกัน — ไม่ตัดขอบรูป (11/12/2026) */
+  function fitImg(src, cls) {
+    return '<span class="fit ' + (cls || '') + '"><img class="fit-bg" src="' + esc(src) + '" alt="" aria-hidden="true"><img class="fit-fg" src="' + esc(src) + '" alt=""></span>';
+  }
+  function popupOpen() { return !!(window.Swal && Swal.isVisible() && !document.querySelector('.swal2-toast')); }
 
   /* SHA-256 (ไฟล์ Export) — เขียนเองเพราะ crypto.subtle ใช้ไม่ได้เมื่อเปิดผ่าน http (LAN) */
   function sha256(str) {
@@ -549,14 +568,17 @@
       p.categories.slice().sort(function (a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name, 'th'); }).map(function (c) {
         return '<button class="chip' + (String(S.cat) === String(c.id) ? ' on' : '') + '" data-act="cat" data-id="' + c.id + '">' + esc(c.name) + '</button>';
       }).join('');
+    // มีรูปเมนูอย่างน้อย 1 รายการ → การ์ดแบบมีรูปทั้งหมด (เมนูที่ไม่มีรูปแสดงตัวอักษรแรกแทน ให้การ์ดเท่ากัน)
+    var withImg = p.menus.some(function (m) { return m.image; });
     var menus = p.menus.filter(function (m) { return S.cat === 'ALL' || String(m.category_id) === String(S.cat); })
       .sort(function (a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name, 'th'); })
       .map(function (m) {
-        return '<button class="mcard" data-act="add" data-id="' + m.id + '"><span class="n">' + esc(m.name) + '</span><span class="p"><b>฿' + money(m.price) + '</b><span>' + (m.topping_group_id ? 'มีท็อปปิ้ง' : '') + '</span></span></button>';
+        var pic = !withImg ? '' : '<span class="mimg">' + (m.image ? fitImg(m.image) : '<span class="ph">' + esc(Array.from(m.name)[0] || '') + '</span>') + '</span>';
+        return '<button class="mcard' + (withImg ? ' has-img' : '') + '" data-act="add" data-id="' + m.id + '">' + pic + '<span class="mbody"><span class="n">' + esc(m.name) + '</span><span class="p"><b>฿' + money(m.price) + '</b><span>' + (m.topping_group_id ? 'มีท็อปปิ้ง' : '') + '</span></span></span></button>';
       }).join('');
     var lines = S.cart.map(function (l, i) {
       var m = S.menuById[l.menu_id], hasTop = m && m.topping_group_id;
-      return '<div class="line"><div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">฿' + money(l.unit_price) +
+      return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">฿' + money(l.unit_price) +
         (l.toppings.length ? ' + ' + esc(l.toppings.map(function (x) { return x.name + ' ' + money(x.price); }).join(', ')) : '') + '</div>' +
         (hasTop ? '<a href="#" data-act="editTop" data-i="' + i + '" class="small b">' + (l.toppings.length ? 'แก้ท็อปปิ้ง' : '+ ท็อปปิ้ง') + '</a>' : '') + '</div>' +
         '<div class="qty"><button data-act="qty" data-i="' + i + '" data-d="-1" aria-label="ลด">−</button><span>' + l.qty + '</span><button data-act="qty" data-i="' + i + '" data-d="1" aria-label="เพิ่ม">+</button></div>' +
@@ -580,8 +602,98 @@
 
   function addMenu(id) {
     var m = S.menuById[id]; if (!m) return;
-    if (m.topping_group_id) { S.sheet = { type: 'top', menu_id: id, sel: {}, qty: 1, edit: -1 }; renderSheet(); return; }
+    if (m.topping_group_id) { toppingPopup(id, {}, 1, -1); return; }
     addLine(m, [], 1);
+  }
+  /** เลือกท็อปปิ้ง (SweetAlert2) — editIdx >= 0 = แก้รายการเดิมในบิล */
+  function toppingPopup(menuId, sel, qty, editIdx) {
+    var m = S.menuById[menuId], g = S.groupById[m.topping_group_id] || { toppings: [], name: '' };
+    var st = { sel: Object.assign({}, sel), qty: qty };
+    function total() { var add = 0; g.toppings.forEach(function (t) { if (st.sel[t.id]) add += t.price; }); return { add: add, sum: r2((m.price + add) * st.qty) }; }
+    function draw() {
+      var tt = total(), box = document.getElementById('tp-body');
+      if (!box) return;
+      box.innerHTML = '<div class="tp-sub">ราคา ฿' + money(m.price) + ' · ' + esc(g.name || '') + ' (เลือกได้หลายอย่าง)</div>' +
+        '<div class="opts">' + g.toppings.map(function (t) {
+          return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : '') + '" data-tp="sel" data-id="' + t.id + '">' +
+            (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="grow">' + esc(t.name) + '</span><b>+฿' + money(t.price) + '</b></button>';
+        }).join('') + '</div>' +
+        '<div class="tp-qty"><span class="b">จำนวน</span><div class="qty"><button type="button" data-tp="qty" data-d="-1" aria-label="ลด">−</button><span>' + st.qty +
+        '</span><button type="button" data-tp="qty" data-d="1" aria-label="เพิ่ม">+</button></div></div>' +
+        '<div class="note ok">(' + money(m.price) + ' + ท็อปปิ้ง ' + money(tt.add) + ') × ' + st.qty + ' = ฿' + money(tt.sum) + '</div>';
+      var b = Swal.getConfirmButton(); if (b) b.textContent = (editIdx >= 0 ? 'บันทึก' : 'ใส่บิล') + ' ฿' + money(tt.sum);
+    }
+    SW.fire({
+      title: esc(m.name), html: (m.image ? fitImg(m.image, 'tp-img') : '') + '<div id="tp-body"></div>',
+      width: 640, showCancelButton: true, confirmButtonText: 'ใส่บิล',
+      didOpen: function (popup) {
+        draw();
+        popup.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-tp]'); if (!b) return;
+          if (b.dataset.tp === 'sel') st.sel[b.dataset.id] = !st.sel[b.dataset.id];
+          else st.qty = Math.max(1, Math.min(99, st.qty + (+b.dataset.d)));
+          draw();
+        });
+      }
+    }).then(function (r) {
+      if (!r.isConfirmed) return;
+      var tops = g.toppings.filter(function (t) { return st.sel[t.id]; }).map(function (t) { return { id: t.id, name: t.name, price: t.price }; });
+      if (editIdx >= 0) S.cart.splice(editIdx, 1);
+      addLine(m, tops, st.qty);
+    });
+  }
+  function discountPopup() {
+    var t = totals(), base = r2(t.sub - t.promoAmt), mode = S.disc ? S.disc.mode : 'AMOUNT';
+    var reasons = (S.pack.discount_reasons || []).map(function (r) { return '<option' + (S.disc && S.disc.reason === r ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join('');
+    function draw() {
+      document.querySelectorAll('[data-dm]').forEach(function (b) { b.classList.toggle('on', b.dataset.dm === mode); });
+      var l = document.getElementById('discLbl'); if (l) l.textContent = mode === 'PERCENT' ? 'ลดกี่ %' : 'ลดกี่บาท';
+    }
+    SW.fire({
+      title: 'ส่วนลดท้ายบิล', width: 560,
+      html: '<div class="tp-sub">ยอดหลังโปรโมชั่น ฿' + money(base) + '</div>' +
+        '<div class="row" style="justify-content:center;margin:10px 0"><button type="button" class="chip" data-dm="AMOUNT">ลดเป็นบาท</button><button type="button" class="chip" data-dm="PERCENT">ลดเป็น %</button></div>' +
+        '<label class="field"><span class="small muted" id="discLbl"></span><input id="discVal" inputmode="decimal" value="' + esc(S.disc ? S.disc.value : '') + '"></label>' +
+        '<label class="field" style="margin-top:10px"><span class="small muted">เหตุผล (จำเป็น)</span><select id="discReason">' + reasons + '</select></label>',
+      showCancelButton: true, showDenyButton: !!S.disc, denyButtonText: 'ไม่ลด', confirmButtonText: 'ใช้ส่วนลด',
+      didOpen: function (popup) {
+        draw();
+        popup.addEventListener('click', function (e) { var b = e.target.closest('[data-dm]'); if (b) { mode = b.dataset.dm; draw(); } });
+      },
+      preConfirm: function () {
+        var val = parseFloat(String(document.getElementById('discVal').value || '').replace(/,/g, ''));
+        var reason = document.getElementById('discReason').value || '';
+        if (!(val > 0)) { Swal.showValidationMessage('กรอกจำนวนส่วนลด'); return false; }
+        if (mode === 'PERCENT' && val > 100) { Swal.showValidationMessage('ส่วนลดเกิน 100%'); return false; }
+        if (mode === 'AMOUNT' && val > base) { Swal.showValidationMessage('ส่วนลดมากกว่ายอด (฿' + money(base) + ')'); return false; }
+        if (!reason) { Swal.showValidationMessage('เลือกเหตุผลของส่วนลด'); return false; }
+        return { mode: mode, value: r2(val), reason: reason };
+      }
+    }).then(function (r) {
+      if (r.isConfirmed) S.disc = r.value; else if (r.isDenied) S.disc = null; else return;
+      saveCart(); render();
+    });
+  }
+  function voidPopup(b) {
+    SW.fire({
+      icon: 'warning', title: 'ยกเลิกบิลคิว ' + b.queue_no + ' (฿' + money(b.total) + ')', width: 560,
+      html: '<div class="note" style="text-align:left">บิลที่ยกเลิกไม่นับยอด และส่งการยกเลิกเข้า ERP (ถ้าวันนั้นยืนยันยอดไปแล้ว ERP จะแจ้งให้ผู้จัดการแก้)</div>' +
+        '<label class="field" style="margin-top:10px"><span class="small muted">เหตุผล</span><select id="voidReason"><option>ลูกค้ายกเลิก</option><option>กดผิด/คีย์ผิด</option><option>ทำสินค้าไม่ได้/ของหมด</option><option>อื่นๆ</option></select></label>' +
+        '<label class="field" style="margin-top:10px"><span class="small muted">รายละเอียดเพิ่มเติม</span><input id="voidNote" maxlength="120"></label>',
+      showCancelButton: true, confirmButtonText: 'ยืนยันยกเลิกบิล', confirmButtonColor: '#C2410C', cancelButtonText: 'ไม่ยกเลิก',
+      preConfirm: function () {
+        var note = document.getElementById('voidNote').value.trim();
+        return document.getElementById('voidReason').value + (note ? ': ' + note : '');
+      }
+    }).then(function (r) {
+      if (!r.isConfirmed) return;
+      var reasonV = r.value;
+      getOne('bills', b.uuid).then(function (bill) {
+        if (!bill || bill.status === 'VOID') return;
+        bill.status = 'VOID'; bill.void_reason = reasonV; bill.voided_at = nowStr();
+        return put('bills', bill).then(function () { return put('voids', { bill_uuid: b.uuid, reason: reasonV, voided_at: bill.voided_at, synced: 0 }); });
+      }).then(countPending).then(loadDay).then(function () { render(); toast('ยกเลิกบิลแล้ว'); sync(false); });
+    });
   }
   function lineKey(menuId, tops) { return menuId + ':' + tops.map(function (t) { return t.id; }).sort().join(','); }
   function addLine(m, tops, qty) {
@@ -591,57 +703,56 @@
     saveCart(); render();
   }
 
-  // ---------- แผ่นกลางจอ (ท็อปปิ้ง / ส่วนลด / ยกเลิกบิล)
-  function renderSheet() {
-    var s = S.sheet;
-    if (!s) { sheetRoot.innerHTML = ''; return; }
-    var h = '';
-    if (s.type === 'top') {
-      var m = S.menuById[s.menu_id], g = S.groupById[m.topping_group_id] || { toppings: [] };
-      var add = 0; g.toppings.forEach(function (t) { if (s.sel[t.id]) add += t.price; });
-      h = '<div class="row"><div class="grow"><h2>' + esc(m.name) + '</h2><div class="muted">ราคา ฿' + money(m.price) + ' · ' + esc(g.name || '') + ' (เลือกได้หลายอย่าง)</div></div>' +
-        '<button class="btn" data-act="closeSheet" aria-label="ปิด">' + ICON.x + '</button></div>' +
-        '<div class="opts">' + g.toppings.map(function (t) { return '<button class="opt' + (s.sel[t.id] ? ' on' : '') + '" data-act="topSel" data-id="' + t.id + '"><span>' + esc(t.name) + '</span><b>+฿' + money(t.price) + '</b></button>'; }).join('') + '</div>' +
-        '<div class="row"><span class="grow b">จำนวน</span><div class="qty"><button data-act="topQty" data-d="-1" aria-label="ลด">−</button><span>' + s.qty + '</span><button data-act="topQty" data-d="1" aria-label="เพิ่ม">+</button></div></div>' +
-        '<div class="note ok">(' + money(m.price) + ' + ท็อปปิ้ง ' + money(add) + ') × ' + s.qty + ' = ฿' + money((m.price + add) * s.qty) + '</div>' +
-        '<button class="btn pri lg" data-act="topOk">' + (s.edit >= 0 ? 'บันทึก' : 'ใส่บิล') + ' ฿' + money((m.price + add) * s.qty) + '</button>';
-    } else if (s.type === 'disc') {
-      var t = totals(), base = r2(t.sub - t.promoAmt);
-      var reasons = (S.pack.discount_reasons || []).map(function (r) { return '<option' + (s.reason === r ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join('');
-      h = '<div class="row"><h2 class="grow">ส่วนลดท้ายบิล</h2><button class="btn" data-act="closeSheet" aria-label="ปิด">' + ICON.x + '</button></div>' +
-        '<div class="muted">ยอดหลังโปรโมชั่น ฿' + money(base) + '</div>' +
-        '<div class="row"><button class="chip' + (s.mode === 'AMOUNT' ? ' on' : '') + '" data-act="discMode" data-m="AMOUNT">ลดเป็นบาท</button><button class="chip' + (s.mode === 'PERCENT' ? ' on' : '') + '" data-act="discMode" data-m="PERCENT">ลดเป็น %</button></div>' +
-        '<label class="field"><span class="small muted">' + (s.mode === 'PERCENT' ? 'กี่ %' : 'กี่บาท') + '</span><input id="discVal" inputmode="decimal" value="' + esc(s.value || '') + '"></label>' +
-        '<label class="field"><span class="small muted">เหตุผล (จำเป็น)</span><select id="discReason">' + reasons + '</select></label>' +
-        '<div class="row"><button class="btn grow" data-act="discRemove">ไม่ลด</button><button class="btn pri grow" data-act="discOk">ใช้ส่วนลด</button></div>';
-    } else if (s.type === 'void') {
-      h = '<div class="row"><h2 class="grow">ยกเลิกบิลคิว ' + s.queue + '</h2><button class="btn" data-act="closeSheet" aria-label="ปิด">' + ICON.x + '</button></div>' +
-        '<div class="note">บิลที่ยกเลิกไม่นับยอด และส่งการยกเลิกเข้า ERP (ถ้าวันนั้นยืนยันยอดไปแล้ว ERP จะแจ้งให้ผู้จัดการแก้)</div>' +
-        '<label class="field"><span class="small muted">เหตุผล</span><select id="voidReason"><option>ลูกค้ายกเลิก</option><option>กดผิด/คีย์ผิด</option><option>ทำสินค้าไม่ได้/ของหมด</option><option>อื่นๆ</option></select></label>' +
-        '<label class="field"><span class="small muted">รายละเอียดเพิ่มเติม</span><input id="voidNote" maxlength="120"></label>' +
-        '<button class="btn lg danger" data-act="voidOk">ยืนยันยกเลิกบิล</button>';
-    }
-    sheetRoot.innerHTML = '<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true">' + h + '</div></div>';
-  }
+  // ---------- popup ทั้งหมดใช้ SweetAlert2 แล้ว (10/12/2026) — คงฟังก์ชันไว้ให้ render() เรียกได้
+  function renderSheet() { sheetRoot.innerHTML = ''; }
 
   // ---------- จ่ายเงิน
   function discNotes(discounts) {
     if (!discounts.length) return '';
     return '<div class="disc-notes"><div class="b">ส่วนลดในบิลนี้</div>' + discounts.map(function (d) { return '<div><span>' + esc(d.label) + '</span><span>−' + money(d.amount) + ' บาท</span></div>'; }).join('') + '</div>';
   }
+  // ---------- รับเงินสด (10/12/2026 ปรับให้ทอนง่าย): กดแบงก์ที่ลูกค้าให้ (บวกต่อกันได้) · ยอดที่รับบ่อย · แป้นตัวเลข · เงินทอนตัวใหญ่ + แยกแบงก์/เหรียญ
+  var NOTES = [1000, 500, 100, 50, 20], COINS = [10, 5, 2, 1];
+  function changeParts(n) {
+    var baht = Math.floor(n + 1e-9), out = [];
+    NOTES.concat(COINS).forEach(function (v) { var c = Math.floor(baht / v); if (c) { out.push([v, c]); baht -= c * v; } });
+    return { list: out, satang: Math.round((n - Math.floor(n + 1e-9)) * 100) };
+  }
+  // ---------- รับเงินสด (11/12/2026 ออกแบบใหม่เพื่อลดความผิดพลาด)
+  // หลัก: ① รับเงิน → ② ตรวจยอด → ③ ยืนยัน · ปุ่มกรอกเงินเป็นสีกลาง (ไม่แย่งสายตา) · สีมีความหมาย: เขียว = ครบ/ทอนได้, เหลืองอำพัน = ยังขาด
+  // เริ่มที่ 0 ทุกครั้ง (ไม่ใส่ยอดพอดีให้เอง กันกดยืนยันทั้งที่ยังไม่ได้รับเงิน) · บอกว่ากดแบงก์อะไรไปกี่ใบ · ปุ่มยืนยันกดได้เมื่อเงินครบเท่านั้น
   function viewCash() {
-    var t = totals(), recv = S.pay.recv, ok = recv >= t.total;
-    var opts = [t.total], steps = [20, 50, 100, 500, 1000];
-    steps.forEach(function (s) { var v = Math.ceil(t.total / s) * s; if (v > t.total && opts.indexOf(v) < 0) opts.push(v); });
-    opts = opts.slice(0, 6);
-    var quick = opts.map(function (v, i) { return '<button class="' + (recv === v && !S.pay.typed ? 'on' : '') + '" data-act="cashQuick" data-v="' + v + '">' + (i === 0 ? 'พอดี' : money(v)) + '</button>'; }).join('');
-    var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'ล้าง', '0', '⌫'].map(function (k) { return '<button data-act="cashKey" data-k="' + k + '">' + k + '</button>'; }).join('');
+    var t = totals(), recv = S.pay.recv, ok = recv >= t.total - 0.001 && recv > 0, change = r2(recv - t.total), adds = S.pay.adds || {};
+    var opts = [t.total];
+    [20, 50, 100, 500, 1000].forEach(function (v) { var x = Math.ceil(t.total / v) * v; if (x > t.total && opts.indexOf(x) < 0) opts.push(x); });
+    opts = opts.slice(0, 4);
+    var quick = opts.map(function (v, i) { return '<button class="qk' + (i === 0 ? ' exact' : '') + (S.pay.mode === 'quick' && recv === v ? ' on' : '') + '" data-act="cashQuick" data-v="' + v + '">' + (i === 0 ? '<small>พอดี</small>' : '') + money(v) + '</button>'; }).join('');
+    var badge = function (v) { return adds[v] ? '<span class="cnt">×' + adds[v] + '</span>' : ''; };
+    var notes = NOTES.map(function (v) { return '<button class="bank d' + v + (adds[v] ? ' used' : '') + '" data-act="cashAdd" data-v="' + v + '">' + badge(v) + money(v) + '</button>'; }).join('');
+    var coins = COINS.map(function (v) { return '<button class="coin c' + v + (adds[v] ? ' used' : '') + '" data-act="cashAdd" data-v="' + v + '">' + badge(v) + v + '</button>'; }).join('');
+    var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button data-act="cashKey" data-k="' + k + '"' + (k === '⌫' ? ' aria-label="ลบ"' : '') + '>' + k + '</button>'; }).join('');
+    var how = S.pay.mode === 'add' ? Object.keys(adds).map(Number).sort(function (a, b) { return b - a; }).map(function (v) { return money(v) + (adds[v] > 1 ? '×' + adds[v] : ''); }).join(' + ')
+      : S.pay.mode === 'quick' ? 'แตะยอด' : S.pay.mode === 'key' ? 'พิมพ์ยอด' : '';
+    var step1 = !ok;
     return topBar('รับเงินสด', S.pack.event.name, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับไปแก้บิล</button>') +
-      '<div class="pay"><section class="grow" style="display:flex;flex-direction:column;gap:14px"><div class="b">รับเงินมา</div><div class="quick">' + quick + '</div><div class="keypad">' + keys + '</div></section>' +
-      '<aside class="side card"><div class="row"><span class="grow muted" style="font-size:18px">ยอดชำระ</span><b style="font-size:26px">฿' + money(t.total) + '</b></div>' +
-      '<div class="row"><span class="grow muted" style="font-size:18px">รับเงิน</span><b style="font-size:26px">฿' + money(recv) + '</b></div>' +
-      '<div class="muted" style="font-size:18px">เงินทอน</div><div class="change" style="color:' + (ok ? 'var(--teal)' : 'var(--red)') + '">' + (ok ? '฿' + money(recv - t.total) : 'ขาดอีก ฿' + money(t.total - recv)) + '</div>' +
-      discNotes(t.discounts) + '<div class="grow"></div><button class="btn pri xl" data-act="payOk"' + (ok ? '' : ' disabled') + '>ยืนยันรับเงิน</button></aside></div>';
+      '<div class="pay cashpay v2"><section class="cash-left step' + (step1 ? ' active' : '') + '">' +
+        '<div class="sh"><span class="no">1</span><b>รับเงินจากลูกค้า</b><span class="muted">กดแบงก์/เหรียญตามที่ได้รับ (กดซ้ำ = เพิ่มอีกใบ)</span></div>' +
+        '<div class="banks">' + notes + '</div><div class="coins">' + coins + '</div>' +
+        '<div class="sub2"><span>หรือแตะยอดที่รับมา</span></div><div class="quick">' + quick + '</div>' +
+        '<div class="sub2"><span>หรือพิมพ์ยอด</span></div><div class="keypad">' + keys + '</div>' +
+      '</section><aside class="cash-right">' +
+        '<div class="sh"><span class="no">2</span><b>ตรวจยอด</b></div>' +
+        '<div class="sumcard"><div class="r due"><span>ยอดชำระ</span><b>฿' + money(t.total) + '</b></div>' +
+          '<div class="r recv' + (recv > 0 ? '' : ' empty') + '"><span>รับมา<small>' + esc(how) + '</small></span><b>฿' + money(recv) + '</b>' +
+          (recv > 0 ? '<button class="clr" data-act="cashKey" data-k="ล้าง">ล้าง</button>' : '') + '</div></div>' +
+        (recv <= 0 ? '<div class="resbox wait"><div class="t">รอรับเงิน</div><div class="h">กดเงินที่ได้รับในขั้นที่ 1</div></div>'
+          : ok ? '<div class="resbox ok"><div class="t">' + (change > 0 ? 'ทอนลูกค้า' : 'รับพอดี ไม่ต้องทอน') + '</div><div class="v">฿' + money(change) + '</div></div>'
+          : '<div class="resbox short"><div class="t">⚠ เงินยังไม่ครบ ขาดอีก</div><div class="v">฿' + money(t.total - recv) + '</div></div>') +
+        discNotes(t.discounts) + '<div class="grow"></div>' +
+        '<div class="sh"><span class="no">3</span><b>ยืนยัน</b></div>' +
+        '<button class="btn xl gobtn' + (ok ? ' ready' : '') + '" data-act="payOk"' + (ok ? '' : ' disabled') + '>' +
+          (ok ? (change > 0 ? 'ทอน ฿' + money(change) + ' แล้ว · ยืนยัน' : 'ยืนยันรับเงิน') : 'รับเงินให้ครบก่อน') + '</button>' +
+      '</aside></div>';
   }
   function viewQr() {
     var t = totals(), pp = S.pack.promptpay, mode = ppMode(pp);
@@ -742,14 +853,21 @@
   function addDays(ymd, n) { var d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 
   // ================================================================== การกด
+  // กันกดซ้ำรัวๆ (10/12/2026): ปุ่มเดิมกดซ้ำเร็วเกินไปจะไม่ทำงาน — ปุ่มงานหนัก (จ่ายเงิน/ส่งข้อมูล/เปลี่ยนหน้า) เว้น 0.8 วิ
+  var SLOW = { payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
+  var FAST = { cashKey: 1, pin: 1, cashAdd: 1 };   // ตัวเลข/แบงก์ ตั้งใจกดซ้ำได้ (แต่กันเด้งซ้ำจากนิ้วเดียว)
+  var lastTap = { k: '', t: 0 };
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-act]');
     if (!el) return;
     var a = el.getAttribute('data-act');
-    if (a === 'overlay') { if (ev.target === el) { S.sheet = null; renderSheet(); } return; }
     if (el.tagName === 'A') ev.preventDefault();
-    if (el.disabled) return;
-    var d = el.dataset;
+    if (el.disabled || popupOpen()) return;
+    var d = el.dataset, now = Date.now(), key = a + '|' + (d.id || d.i || d.v || d.k || d.d || d.u || d.doc || '');
+    var gap = SLOW[a] ? 800 : (FAST[a] ? 90 : 250);
+    if (lastTap.k === key && now - lastTap.t < gap) return;
+    if (SLOW[a] && lastTap.slow && now - lastTap.t < 400) return;   // กดปุ่มหนักคนละปุ่มติดกันเร็วๆ
+    lastTap = { k: key, t: now, slow: !!SLOW[a] };
     switch (a) {
       case 'go':
         if (d.v === 'day') { S.dayDate = today(); loadDay().then(function () { go('day'); }); return; }
@@ -769,7 +887,8 @@
       case 'reloadEvents': loadEvents().then(render); return;
       case 'pickEvent':
         var id = +d.id;
-        if (S.cart.length && id !== S.eventId && !confirm('มีบิลที่ยังไม่จ่ายค้างอยู่ — เปลี่ยนงานจะล้างบิลนี้ ต้องการเปลี่ยน?')) return;
+        (S.cart.length && id !== S.eventId ? ask('เปลี่ยนงาน?', 'มีบิลที่ยังไม่จ่ายค้างอยู่ — เปลี่ยนงานจะล้างบิลนี้', 'เปลี่ยนงาน', true) : Promise.resolve(true)).then(function (yes) {
+        if (!yes) return;
         toast('กำลังโหลดเมนูของงาน…');
         loadPack(id, true).catch(function (e) {
           return loadPack(id, false).then(function () { toast('ใช้เมนูที่เก็บไว้ในเครื่อง (' + e.message + ')', true); });
@@ -777,6 +896,7 @@
           if (id !== S.eventId) { S.cart = []; S.disc = null; }
           S.cart = S.cart.filter(function (l) { return S.menuById[l.menu_id]; }); saveCart(); S.cat = 'ALL'; go('open'); afterRenderSell();
         }).catch(function (e) { toast(e.message, true); });
+        });
         return;
       case 'reloadPack':
         toast('กำลังโหลดเมนู/ราคาใหม่…');
@@ -788,70 +908,53 @@
         var l = S.cart[+d.i]; if (!l) return;
         l.qty += +d.d; if (l.qty <= 0) S.cart.splice(+d.i, 1);
         saveCart(); render(); afterRenderSell(); return;
-      case 'clear': if (confirm('ล้างรายการในบิลนี้ทั้งหมด?')) { S.cart = []; S.disc = null; saveCart(); render(); afterRenderSell(); } return;
+      case 'clear':
+        ask('ล้างบิลนี้?', 'รายการในบิลปัจจุบันจะถูกลบทั้งหมด', 'ล้างบิล', true).then(function (yes) { if (yes) { S.cart = []; S.disc = null; saveCart(); render(); } });
+        return;
       case 'editTop':
-        var ln = S.cart[+d.i], sel = {}; ln.toppings.forEach(function (t) { sel[t.id] = 1; });
-        S.sheet = { type: 'top', menu_id: ln.menu_id, sel: sel, qty: ln.qty, edit: +d.i }; renderSheet(); return;
-      case 'topSel': S.sheet.sel[d.id] = !S.sheet.sel[d.id]; renderSheet(); return;
-      case 'topQty': S.sheet.qty = Math.max(1, S.sheet.qty + (+d.d)); renderSheet(); return;
-      case 'topOk':
-        var s = S.sheet, m = S.menuById[s.menu_id], g = S.groupById[m.topping_group_id] || { toppings: [] };
-        var tops = g.toppings.filter(function (t) { return s.sel[t.id]; }).map(function (t) { return { id: t.id, name: t.name, price: t.price }; });
-        if (s.edit >= 0) S.cart.splice(s.edit, 1);
-        S.sheet = null; addLine(m, tops, s.qty); afterRenderSell(); return;
-      case 'closeSheet': S.sheet = null; renderSheet(); return;
-      case 'disc':
-        S.sheet = { type: 'disc', mode: S.disc ? S.disc.mode : 'AMOUNT', value: S.disc ? S.disc.value : '', reason: S.disc ? S.disc.reason : '' }; renderSheet(); return;
-      case 'discMode': S.sheet.value = (document.getElementById('discVal') || {}).value || ''; S.sheet.mode = d.m; renderSheet(); return;
-      case 'discRemove': S.disc = null; S.sheet = null; saveCart(); render(); afterRenderSell(); return;
-      case 'discOk':
-        var val = parseFloat(String((document.getElementById('discVal') || {}).value || '').replace(/,/g, ''));
-        var reason = (document.getElementById('discReason') || {}).value || '';
-        if (!(val > 0)) { toast('กรอกจำนวนส่วนลด', true); return; }
-        if (S.sheet.mode === 'PERCENT' && val > 100) { toast('ส่วนลดเกิน 100%', true); return; }
-        if (!reason) { toast('เลือกเหตุผลของส่วนลด', true); return; }
-        S.disc = { mode: S.sheet.mode, value: r2(val), reason: reason }; S.sheet = null; saveCart(); render(); afterRenderSell(); return;
+        var ln = S.cart[+d.i], sel = {}; if (!ln) return; ln.toppings.forEach(function (t) { sel[t.id] = 1; });
+        toppingPopup(ln.menu_id, sel, ln.qty, +d.i); return;
+      case 'disc': discountPopup(); return;
       case 'pay':
         var ch = S.pack.channels.filter(function (c) { return c.id === +d.id; })[0];
         if (!ch || !S.cart.length) return;
-        S.pay = { channel: ch, recv: totals().total, typed: false };
+        S.pay = { channel: ch, recv: 0, mode: 'zero', adds: {} };   // เริ่ม 0 ทุกครั้ง (11/12/2026)
         go(ch.kind === 'CASH' ? 'cash' : ch.kind === 'PROMPTPAY' ? 'qr' : 'other'); return;
-      case 'cashQuick': S.pay.recv = +d.v; S.pay.typed = false; render(); return;
+      case 'cashQuick': S.pay.recv = +d.v; S.pay.mode = 'quick'; S.pay.adds = {}; render(); return;
+      case 'cashAdd':   // แบงก์/เหรียญ: บวกต่อกัน (กดครั้งแรกเริ่มนับจาก 0) + นับใบ
+        if (S.pay.mode !== 'add') { S.pay.recv = 0; S.pay.adds = {}; }
+        S.pay.recv = Math.min(999999, r2(S.pay.recv + (+d.v))); S.pay.adds[d.v] = (S.pay.adds[d.v] || 0) + 1; S.pay.mode = 'add'; render(); return;
       case 'cashKey':
-        if (d.k === 'ล้าง') S.pay.recv = 0;
-        else if (d.k === '⌫') S.pay.recv = Math.floor(S.pay.recv / 10);
-        else S.pay.recv = Math.min(999999, (S.pay.typed ? S.pay.recv : 0) * 10 + (+d.k));
-        S.pay.typed = true; render(); return;
+        if (d.k === 'ล้าง') { S.pay.recv = 0; S.pay.mode = 'zero'; S.pay.adds = {}; }
+        else if (d.k === '⌫') { S.pay.recv = S.pay.mode === 'key' ? Math.floor(S.pay.recv / 10) : 0; S.pay.mode = 'key'; S.pay.adds = {}; }
+        else {
+          if (S.pay.mode !== 'key') S.pay.recv = 0;
+          var nv = Math.floor(S.pay.recv) * (d.k === '00' ? 100 : 10) + (d.k === '00' ? 0 : +d.k);
+          S.pay.recv = Math.min(999999, nv); S.pay.mode = 'key'; S.pay.adds = {};
+        }
+        render(); return;
       case 'payOk': confirmPay(); return;
       case 'appUpdate':
         // ล้างไฟล์แอปที่เก็บไว้ (ไม่แตะบิลใน IndexedDB) แล้วโหลดใหม่จากเน็ต — กดตอนมีเน็ตเท่านั้น
         if (navigator.onLine === false) { toast('ต้องมีเน็ตก่อนอัปเดต', true); return; }
-        if (S.cart.length && !confirm('มีบิลที่ยังไม่จ่ายค้างอยู่ (เก็บไว้ให้หลังอัปเดต) — อัปเดตเลย?')) return;
+        ask('อัปเดตแอปเลย?', S.cart.length ? 'บิลที่ยังไม่จ่ายเก็บไว้ให้หลังอัปเดต' : 'บิลในเครื่องไม่หาย', 'อัปเดต').then(function (yes) {
+        if (!yes) return;
         try { sessionStorage.setItem('gd_pos_upd', S.serverApp); } catch (e) {}
         toast('กำลังอัปเดตแอป…');
         Promise.resolve(window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('gdpos-') === 0; }).map(function (k) { return caches.delete(k); })); }) : null)
           .then(function () { return navigator.serviceWorker ? navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }) : null; })
           .catch(function () {}).then(function () { location.reload(); });
+        });
         return;
       case 'qrZoom':
-        sheetRoot.innerHTML = '<div class="overlay" data-act="overlay" style="background:rgba(0,0,0,.85)"><button class="qrzoom" data-act="closeSheet" aria-label="ปิด"><img src="' + esc(S.pack.promptpay.image || '') + '" alt="QR ของร้าน"></button></div>';
+        SW.fire({ imageUrl: S.pack.promptpay.image || '', imageAlt: 'QR ของร้าน', showConfirmButton: false, showCloseButton: true, width: 'auto', padding: '10px', customClass: { popup: 'gd-swal qrpop' } });
         return;
       case 'nextBill': go('sell'); afterRenderSell(); return;
       case 'syncNow': sync(true).then(render); render(); return;
       case 'export': exportFile(); return;
       case 'dayShift': S.dayDate = +d.d === 0 ? today() : addDays(S.dayDate, +d.d); loadDay().then(render); return;
       case 'void':
-        var b = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (!b) return;
-        S.sheet = { type: 'void', uuid: b.uuid, queue: b.queue_no }; renderSheet(); return;
-      case 'voidOk':
-        var reasonV = ((document.getElementById('voidReason') || {}).value || '') + ((document.getElementById('voidNote') || {}).value ? ': ' + document.getElementById('voidNote').value.trim() : '');
-        var vu = S.sheet.uuid; S.sheet = null;
-        getOne('bills', vu).then(function (bill) {
-          if (!bill) return;
-          bill.status = 'VOID'; bill.void_reason = reasonV; bill.voided_at = nowStr();
-          return put('bills', bill).then(function () { return put('voids', { bill_uuid: vu, reason: reasonV, voided_at: bill.voided_at, synced: 0 }); });
-        }).then(countPending).then(loadDay).then(function () { render(); toast('ยกเลิกบิลแล้ว'); sync(false); });
-        return;
+        var vb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (vb) voidPopup(vb); return;
     }
   });
 
