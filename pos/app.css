@@ -1,13 +1,22 @@
+/* ฟอนต์เดียวกับ ERP: Noto Sans Thai (ไฟล์ในแอป ใช้ออฟไลน์ได้ · SIL OFL 1.1) */
+@font-face { font-family: 'Noto Sans Thai'; font-style: normal; font-weight: 400; font-display: swap; src: url('nst-thai-400.woff2') format('woff2'); unicode-range: U+0E01-0E5B, U+200C-200D, U+25CC; }
+@font-face { font-family: 'Noto Sans Thai'; font-style: normal; font-weight: 400; font-display: swap; src: url('nst-latin-400.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD, U+0E3F; }
+@font-face { font-family: 'Noto Sans Thai'; font-style: normal; font-weight: 600; font-display: swap; src: url('nst-thai-600.woff2') format('woff2'); unicode-range: U+0E01-0E5B, U+200C-200D, U+25CC; }
+@font-face { font-family: 'Noto Sans Thai'; font-style: normal; font-weight: 600; font-display: swap; src: url('nst-latin-600.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD, U+0E3F; }
+@font-face { font-family: 'Noto Sans Thai'; font-style: normal; font-weight: 700; font-display: swap; src: url('nst-thai-700.woff2') format('woff2'); unicode-range: U+0E01-0E5B, U+200C-200D, U+25CC; }
+@font-face { font-family: 'Noto Sans Thai'; font-style: normal; font-weight: 700; font-display: swap; src: url('nst-latin-700.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD, U+0E3F; }
 /* POS ออกงาน (iPad) — สีตาม mockup ที่ Sun อนุมัติ 10/12/2026 · ใช้ฟอนต์ในเครื่อง (ออฟไลน์ได้) */
 :root {
-  --bg: #F5F4F0; --card: #FFFFFF; --ink: #1B1B19; --muted: #5E5D58; --line: #E4E2DC; --line2: #DAD8D1; --soft: #EFEEE9;
-  --teal: #0B6B5A; --teal-ink: #0A5A4C; --teal-bg: #E2F0EB;
+  /* ธีมหลัก ERP (11/12/2026): แดงเลือดหมู #8B0000 + ทอง #C89B3C — ชื่อตัวแปร --teal คงไว้ให้โค้ดเดิมใช้ได้ */
+  --bg: #FAF6EF; --card: #FFFFFF; --ink: #2A1E17; --muted: #6E6257; --line: #EDE3D3; --line2: #E0D3BF; --soft: #F5EEE2;
+  --teal: #8B0000; --teal-ink: #650000; --teal-bg: #FBEDE8;
+  --gold: #C89B3C; --gold-l: #E4C46A; --gold-d: #9A7424; --gold-bg: #FBF3DF;
   --orange: #B54708; --warn-ink: #8F3405; --warn-bg: #FCEBDD; --blue: #1D4F86; --blue-bg: #E5EEF7; --red: #A32014;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--ink); font-family: 'Sukhumvit Set', 'Thonburi', 'Noto Sans Thai', system-ui, -apple-system, 'Segoe UI', sans-serif;
+body { background: var(--bg); color: var(--ink); font-family: 'Noto Sans Thai', 'Sukhumvit Set', 'Thonburi', system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 16px; line-height: 1.4; font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -144,6 +153,68 @@ tr.void td { color: var(--muted); text-decoration: line-through; }
 .guide-sec h3 { margin: 0 0 8px; font-size: 19px; color: var(--teal-ink); }
 .guide-sec ol { margin: 0; padding-left: 22px; } .guide-sec li { margin-bottom: 6px; line-height: 1.6; }
 
+
+/* ===== 10/12/2026: รูปเมนู / ท็อปปิ้ง ===== */
+.mcard.has-img { height: auto; padding: 0; overflow: hidden; justify-content: flex-start; }
+.mcard .mimg { display: block; width: 100%; aspect-ratio: 4 / 3; background: #EFEEE9; overflow: hidden; }
+.mcard .mimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mcard .mimg .ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 700; color: #b9b3aa; background: linear-gradient(135deg, #F5F4F0, #E4E2DC); }
+.mcard .mbody { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; width: 100%; }
+.mcard.has-img .n { font-size: 17px; min-height: 2.5em; }
+.lthumb { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex-shrink: 0; border: 1px solid var(--line); }
+.othumb { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex-shrink: 0; margin-right: 10px; }
+.opt { gap: 6px; }
+.grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+
+/* ===== SweetAlert2 ในแอป ===== */
+.gd-swal { font-family: inherit !important; border-radius: 22px !important; }
+.gd-swal .swal2-title { font-size: 24px; color: var(--ink); }
+.gd-swal .swal2-html-container { font-size: 16px; text-align: left; margin: 12px 18px 0; }
+.gd-swal .swal2-actions { width: 100%; padding: 0 18px; gap: 10px; flex-wrap: nowrap; }
+.gd-swal .swal2-actions button { flex: 1; height: 56px; font-size: 18px !important; font-weight: 700; border-radius: 14px !important; margin: 0 !important; }
+.gd-swal .opts { margin: 12px 0; }
+.gd-swal .tp-sub { color: var(--muted); text-align: center; }
+.gd-swal .tp-img { display: block; width: 100%; max-height: 180px; object-fit: cover; border-radius: 14px; margin-bottom: 8px; }
+.gd-swal .tp-qty { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 10px; }
+.gd-swal .field select, .gd-swal .field input { width: 100%; }
+.gd-swal .swal2-validation-message { font-size: 16px; }
+.qrpop img.swal2-image { max-width: 92vw; max-height: 86vh; margin: 0; border-radius: 12px; }
+.gd-toast { font-family: inherit !important; }
+.gd-toast .swal2-title { font-size: 16px !important; }
+
+/* ===== รับเงินสด: สีตามธนบัตรไทย · เงินทอนเด่น ===== */
+.cashpay { gap: 22px; padding: 16px 24px calc(16px + var(--safe-b)); align-items: stretch; }
+.cash-left { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cash-left .lbl { font-weight: 700; font-size: 15px; margin-top: 2px; }
+.banks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.bank { height: 70px; border-radius: 12px; color: #fff; font-size: 22px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  line-height: 1.05; box-shadow: inset 0 -4px 0 rgba(0,0,0,.18); }
+.bank small { font-size: 11px; font-weight: 600; opacity: .85; }
+.bank:active, .coin:active, .keypad button:active, .quick button:active { transform: scale(.96); }
+.d1000 { background: #7A5C3E; } .d500 { background: #6B3FA0; } .d100 { background: #C0392B; } .d50 { background: #1F5FA8; } .d20 { background: #2E8B57; }
+.coins { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.coin { height: 48px; border-radius: 999px; font-size: 18px; font-weight: 800; color: #3a362f; background: #E9E5DC; border: 2px solid #CFC8B8; }
+.coin.d10 { background: #EBD9A6; border-color: #C9A227; } .coin.d5, .coin.d2, .coin.d1 { background: #E6E6E3; border-color: #B9B8B2; }
+.cashpay .quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cashpay .quick button { height: 50px; font-size: 17px; }
+.cashpay .keypad button { height: 50px; font-size: 22px; }
+.cash-right { width: 430px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
+.sumrow { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 18px; border-radius: 14px; font-size: 18px; }
+.sumrow b { font-size: 34px; }
+.sumrow.due { background: #1B1B19; color: #fff; }
+.sumrow.recv { background: #E5EEF7; color: #1D4F86; }
+.chgbox { background: linear-gradient(135deg, #650000, #8B0000 60%, #A52A2A); box-shadow: inset 0 0 0 2px rgba(228,196,106,.55); color: #fff; border-radius: 18px; padding: 14px 18px; text-align: center; }
+.chgbox .t { font-size: 18px; font-weight: 700; opacity: .9; }
+.chgbox .v { font-size: 64px; font-weight: 800; line-height: 1.05; }
+.chgbox.short { background: #FDECEA; color: #A32014; border: 2px solid #E8B4AE; }
+.chgbox .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; }
+.chg { padding: 4px 10px; border-radius: 8px; font-weight: 700; font-size: 15px; background: rgba(255,255,255,.92); color: #1B1B19; }
+.chg.d1000, .chg.d500, .chg.d100, .chg.d50, .chg.d20 { color: #fff; border: 1px solid rgba(255,255,255,.6); }
+.chg.d1000 { background: #7A5C3E; } .chg.d500 { background: #6B3FA0; } .chg.d100 { background: #C0392B; } .chg.d50 { background: #1F5FA8; } .chg.d20 { background: #2E8B57; }
+.line .lthumb { margin-right: 8px; }
+.chg.d10 { background: #EBD9A6; } .chg.d5, .chg.d2, .chg.d1 { background: #E6E6E3; }
+@media (max-width: 900px) { .cashpay { flex-direction: column; } .cash-right { width: 100%; } }
+
 /* iPad แนวตั้ง / จอเล็ก */
 @media (max-width: 900px) {
   .cart { width: 330px; }
@@ -155,3 +226,177 @@ tr.void td { color: var(--muted); text-decoration: line-through; }
   .sell { flex-direction: column; height: auto; } .cart { width: 100%; border-left: 0; border-top: 1px solid var(--line); }
   .lines { max-height: 40vh; }
 }
+
+/* ===== 11/12/2026 ธีม ERP + รูปพอดีกรอบ ===== */
+.top { background: linear-gradient(90deg, #650000, #8B0000 55%, #A52A2A); color: #fff; border-bottom: 3px solid var(--gold); }
+.top .sub { color: rgba(255,255,255,.78); }
+.top h1 { color: #fff; }
+.q-next .sub { color: rgba(255,255,255,.78) !important; }
+.q-next b { color: var(--gold-l); font-size: 28px; }
+.top .btn { border-color: rgba(255,255,255,.55); color: var(--ink); }
+.top .btn.pri { color: #fff; background: var(--gold-d); border-color: var(--gold); }
+.top .pill { box-shadow: 0 0 0 1px rgba(255,255,255,.4); }
+.btn.pri { box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
+.btn.out { background: #fff; }
+.chip.on { box-shadow: inset 0 -3px 0 var(--gold); }
+.mcard { border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(101,0,0,.06); transition: transform .08s, box-shadow .12s; }
+.mcard:active { transform: scale(.97); border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-bg); }
+.mcard .p b { color: var(--teal); }
+.mcard .p span:empty { display: none; }
+.mcard .p span { background: var(--gold-bg); color: var(--gold-d); padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.cart-head h2, .foot .r b { color: var(--ink); }
+/* รูปพอดีกรอบ: แสดงรูปครบไม่ตัด + พื้นหลังเบลอจากรูปเดียวกัน */
+.fit { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--soft); }
+.fit img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.fit img.fit-bg { object-fit: cover; filter: blur(14px) saturate(1.15); transform: scale(1.2); opacity: .55; }
+.fit img.fit-fg { object-fit: contain; filter: drop-shadow(0 2px 6px rgba(0,0,0,.12)); }
+.mcard .mimg { aspect-ratio: 4 / 3; border-bottom: 1px solid var(--line); }
+.mcard .mimg .ph { background: linear-gradient(135deg, var(--gold-bg), #F3E3C0); color: var(--gold-d); }
+.gd-swal .tp-img { height: 190px; border-radius: 14px; margin-bottom: 10px; border: 1px solid var(--line); }
+.lthumb { object-fit: contain; background: #fff; width: 44px; height: 44px; }
+.othumb { width: 46px; height: 46px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 10px; flex-shrink: 0; }
+.ph.lthumb, .ph.othumb { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: var(--gold-d); background: var(--gold-bg); border: 1px solid #EFDDB3; font-size: 18px; }
+.opt { align-items: center; }
+.opt .grow { text-align: left; }
+.opt.on { background: var(--teal-bg); border: 2px solid var(--teal); }
+.opt.on b { color: var(--teal); }
+.gd-swal .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gd-swal .swal2-title { color: var(--teal-ink); }
+.gd-swal .note.ok { background: var(--gold-bg); color: var(--gold-d); font-weight: 700; font-size: 16px; text-align: center; }
+.chgbox .v { color: #FFE7A3; }
+.sumrow.due { background: #2A1E17; }
+
+.mcard .mimg .fit img.fit-bg { object-fit: cover; }
+.mcard .mimg .fit img.fit-fg { object-fit: contain; padding: 6px; }
+
+/* ===== 11/12/2026 (2): สีน้อยลง ไล่เฉดธีม · ฟอนต์ ERP · เงินทอนบอกแค่ยอด ===== */
+:root { --blue: #7A5A1E; --blue-bg: #FBF3DF; }
+button, input, select, textarea { font-family: inherit; }
+.gd-swal, .gd-toast { font-family: 'Noto Sans Thai', system-ui, sans-serif !important; }
+/* แบงก์: ไล่เฉดแดงเลือดหมู เข้ม→อ่อน · เหรียญ: ไล่เฉดทอง */
+.bank.d1000 { background: #4E0000; } .bank.d500 { background: #650000; } .bank.d100 { background: #8B0000; } .bank.d50 { background: #A52A2A; } .bank.d20 { background: #B8524A; }
+.bank { box-shadow: inset 0 -4px 0 rgba(0,0,0,.2), inset 0 0 0 1px rgba(228,196,106,.35); }
+.coin, .coin.d10, .coin.d5, .coin.d2, .coin.d1 { color: #5A430F; border: 2px solid var(--gold); }
+.coin.d10 { background: #E4C46A; } .coin.d5 { background: #EDD38F; } .coin.d2 { background: #F4E2B4; } .coin.d1 { background: #FBF3DF; }
+.sumrow.due { background: #fff; color: var(--teal-ink); border: 2px solid var(--teal); }
+.sumrow.due b { color: var(--teal); }
+.sumrow.recv { background: var(--gold-bg); color: var(--gold-d); border: 1px solid #EFDDB3; }
+.chgbox { padding: 22px 18px; }
+.chgbox .v { font-size: 84px; }
+.chgbox.short { background: #FBEDE8; color: var(--teal); border: 2px dashed #D9A3A3; }
+.cashpay .quick button.on { border: 2px solid var(--teal); background: var(--teal-bg); color: var(--teal); }
+.mcard .mimg .fit img.fit-fg { padding: 0; }
+
+/* ===== 11/12/2026 (3): ปุ่มรับเงินใหญ่ขึ้น กดง่ายสำหรับนิ้วผู้ใหญ่ · "ยังขาดอีก" ตัวอักษรชัด ===== */
+.chgbox.short { background: #FFF5F2; border: 2px solid #C0392B; }
+.chgbox.short .t { color: #8B0000; opacity: 1; font-size: 20px; }
+.chgbox.short .v { color: #B00000; }
+.cash-left { gap: 10px; }
+.cash-left .lbl { font-size: 16px; margin-top: 4px; }
+.banks, .coins, .cashpay .quick, .cashpay .keypad { gap: 12px; }
+.bank { height: 96px; font-size: 30px; border-radius: 16px; }
+.bank small { font-size: 13px; }
+.coin { height: 70px; font-size: 26px; }
+.cashpay .quick button { height: 72px; font-size: 22px; border-radius: 16px; }
+.cashpay .keypad button { height: 78px; font-size: 32px; font-weight: 700; border-radius: 16px; border: 1px solid var(--line2); box-shadow: 0 2px 0 var(--line2); }
+.cashpay .keypad button:active { box-shadow: none; background: var(--teal-bg); }
+.cash-right .btn.xl { height: 84px; font-size: 22px; }
+.cash-left { overflow-y: auto; }
+/* iPad แนวตั้ง: สรุปยอด/เงินทอน/ปุ่มยืนยันอยู่บน ปุ่มเงินอยู่ล่าง เต็มความกว้าง */
+@media (orientation: portrait) and (max-width: 1100px) {
+  .cashpay { flex-direction: column; gap: 14px; }
+  .cash-right { width: 100%; order: -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .cash-right .chgbox, .cash-right .disc-notes, .cash-right .btn.xl, .cash-right > .note, .cash-right > div:not(.sumrow):not(.chgbox):not(.grow) { grid-column: 1 / -1; }
+  .cash-right .grow { display: none; }
+  .chgbox .v { font-size: 72px; }
+  .cash-right .btn.xl { height: 76px; }
+  .bank { height: 104px; }
+  .cashpay .keypad button { height: 88px; }
+}
+
+/* ===== 11/12/2026 (4) หน้ารับเงินสด v2 — ลำดับ 1-2-3 ชัด · ปุ่มกรอกสีกลาง · สีมีความหมาย (เขียว=ครบ, อำพัน=ขาด) ===== */
+.cashpay.v2 { --ok: #059669; --ok-d: #047857; --ok-bg: #ECFDF5; --amb: #B45309; --amb-bg: #FFFBEB; --amb-line: #F59E0B;
+  --n-ink: #0F172A; --n-mute: #64748B; --n-line: #E2E8F0; --n-bg: #F8FAFC; background: #F1F5F9; gap: 18px; }
+.v2 .sh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.v2 .sh b { font-size: 18px; color: var(--n-ink); }
+.v2 .sh .muted { font-size: 14px; color: var(--n-mute); }
+.v2 .sh .no { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px;
+  background: #CBD5E1; color: #fff; }
+.v2 .step.active .sh .no, .v2 .cash-right .sh .no { background: var(--teal); }
+.v2 .cash-left { background: #fff; border: 1px solid var(--n-line); border-radius: 20px; padding: 16px; gap: 12px; }
+.v2 .cash-left.active { border: 2px solid var(--teal); box-shadow: 0 0 0 4px rgba(139,0,0,.08); }
+.v2 .sub2 { display: flex; align-items: center; gap: 10px; color: var(--n-mute); font-size: 14px; font-weight: 600; }
+.v2 .sub2::after { content: ''; flex: 1; height: 1px; background: var(--n-line); }
+/* แบงก์: พื้นขาว ตัวเลขดำ แถบสีบนตามธนบัตรไทย (ช่วยจำ ไม่แย่งสายตา) */
+.v2 .bank { position: relative; height: 92px; background: #fff; color: var(--n-ink); border: 1.5px solid var(--n-line); border-top: 8px solid var(--bc, #94A3B8);
+  border-radius: 16px; font-size: 32px; font-weight: 800; box-shadow: 0 2px 0 var(--n-line); }
+.v2 .bank.d1000 { --bc: #8D6E63; } .v2 .bank.d500 { --bc: #8E44AD; } .v2 .bank.d100 { --bc: #E53935; } .v2 .bank.d50 { --bc: #1E88E5; } .v2 .bank.d20 { --bc: #43A047; }
+.v2 .coin { position: relative; height: 66px; background: var(--n-bg); color: var(--n-ink); border: 1.5px solid var(--n-line); font-size: 26px; font-weight: 700; box-shadow: 0 2px 0 var(--n-line); }
+.v2 .bank.used, .v2 .coin.used { border-color: var(--teal); background: #FFF7F5; }
+.v2 .cnt { position: absolute; top: -12px; right: -8px; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 17px; background: var(--teal); color: #fff;
+  font-size: 17px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+.v2 .bank:active, .v2 .coin:active, .v2 .keypad button:active, .v2 .quick button:active { transform: translateY(2px); box-shadow: none; }
+.v2 .quick button { height: 68px; background: #fff; color: var(--n-ink); border: 1.5px solid var(--n-line); font-size: 24px; font-weight: 800; box-shadow: 0 2px 0 var(--n-line);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+.v2 .quick button small { font-size: 13px; font-weight: 700; color: var(--ok-d); }
+.v2 .quick button.exact { border-color: #A7F3D0; background: var(--ok-bg); }
+.v2 .quick button.on { border: 2px solid var(--teal); background: #FFF7F5; color: var(--teal); }
+.v2 .keypad button { height: 70px; background: var(--n-bg); color: var(--n-ink); border: 1.5px solid var(--n-line); font-size: 30px; box-shadow: 0 2px 0 var(--n-line); }
+/* ฝั่งขวา */
+.v2 .cash-right { gap: 12px; }
+.v2 .sumcard { background: #fff; border: 1px solid var(--n-line); border-radius: 18px; overflow: hidden; }
+.v2 .sumcard .r { display: flex; align-items: center; gap: 10px; padding: 14px 18px; }
+.v2 .sumcard .r + .r { border-top: 1px dashed var(--n-line); }
+.v2 .sumcard .r span { flex: 1; color: var(--n-mute); font-size: 17px; display: flex; flex-direction: column; }
+.v2 .sumcard .r span small { font-size: 14px; color: var(--teal); font-weight: 700; }
+.v2 .sumcard .r b { font-size: 34px; color: var(--n-ink); }
+.v2 .sumcard .r.recv.empty b { color: #CBD5E1; }
+.v2 .sumcard .clr { height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--n-line); background: var(--n-bg); color: var(--n-mute); font-weight: 700; }
+.v2 .resbox { border-radius: 20px; padding: 18px; text-align: center; }
+.v2 .resbox .t { font-size: 19px; font-weight: 700; }
+.v2 .resbox .v { font-size: 80px; font-weight: 800; line-height: 1.05; }
+.v2 .resbox.wait { background: #fff; border: 2px dashed #CBD5E1; color: var(--n-mute); padding: 26px 18px; }
+.v2 .resbox.wait .h { font-size: 15px; margin-top: 4px; }
+.v2 .resbox.ok { background: var(--ok); color: #fff; box-shadow: 0 8px 24px rgba(5,150,105,.25); }
+.v2 .resbox.short { background: var(--amb-bg); border: 2px solid var(--amb-line); color: var(--amb); }
+.v2 .resbox.short .v { color: #92400E; }
+.v2 .gobtn { height: 88px; font-size: 23px; border-radius: 18px; border: 0; background: #E2E8F0; color: #64748B; }
+.v2 .gobtn.ready { background: var(--ok-d); color: #fff; box-shadow: 0 6px 0 #065F46; animation: gdReady 1.6s ease-in-out infinite; }
+.v2 .gobtn.ready:active { transform: translateY(4px); box-shadow: 0 2px 0 #065F46; }
+@keyframes gdReady { 0%, 100% { box-shadow: 0 6px 0 #065F46, 0 0 0 0 rgba(5,150,105,.35); } 50% { box-shadow: 0 6px 0 #065F46, 0 0 0 10px rgba(5,150,105,0); } }
+@media (prefers-reduced-motion: reduce) { .v2 .gobtn.ready { animation: none; } }
+.v2 .disc-notes, .v2 > aside > .note { font-size: 14px; }
+@media (orientation: portrait) and (max-width: 1100px) {
+  .v2.cashpay { flex-direction: column; }
+  .v2 .cash-right { order: -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .v2 .cash-right > * { grid-column: 1 / -1; }
+  .v2 .cash-right .sumcard { grid-column: 1; } .v2 .cash-right .resbox { grid-column: 2; display: flex; flex-direction: column; justify-content: center; }
+  .v2 .resbox .v { font-size: 64px; }
+  .v2 .cash-right .sh:last-of-type { display: none; }
+}
+.v2 .sumcard .r span { align-items: flex-start; text-align: left; }
+.v2 .sumcard .r span small:empty { display: none; }
+
+/* ===== 11/12/2026 (5) แบงก์/เหรียญพื้นพาสเทลตามสีธนบัตรจริง · กดแล้วพื้นเข้มขึ้น · เขียวเงินทอน/ยืนยันอ่อนลง ===== */
+.v2 .bank { border: 2px solid transparent; border-top: 2px solid transparent; background: var(--bp); color: var(--bt); box-shadow: 0 3px 0 var(--bs); }
+.v2 .bank.d1000 { --bp: #EEE4DA; --bu: #D9C3AE; --bs: #CDB8A3; --bt: #4E3B2C; --bb: #8D6E63; }
+.v2 .bank.d500  { --bp: #ECE1F6; --bu: #D2BAEC; --bs: #C9B3E0; --bt: #4A2A6B; --bb: #8E44AD; }
+.v2 .bank.d100  { --bp: #FBE0DE; --bu: #F4B8B3; --bs: #EDC0BC; --bt: #7A1F1A; --bb: #D84B43; }
+.v2 .bank.d50   { --bp: #DDEBF9; --bu: #B5D2F1; --bs: #BCD3EC; --bt: #1B406B; --bb: #3B82D6; }
+.v2 .bank.d20   { --bp: #DDF1E1; --bu: #B4DFBD; --bs: #BBDDC2; --bt: #1F5130; --bb: #43A047; }
+.v2 .bank.used  { background: var(--bu); border-color: var(--bb); box-shadow: 0 3px 0 var(--bb); }
+.v2 .coin.c10 { --bp: #F5EBCF; --bu: #E8D08F; --bb: #C9A227; --bt: #5A430F; }
+.v2 .coin.c5, .v2 .coin.c2, .v2 .coin.c1 { --bp: #EEF1F4; --bu: #CDD5DE; --bb: #8A97A6; --bt: #334155; }
+.v2 .coin { background: var(--bp); color: var(--bt); border: 2px solid transparent; box-shadow: 0 3px 0 rgba(0,0,0,.08); }
+.v2 .coin.used { background: var(--bu); border-color: var(--bb); }
+.v2 .cnt { background: #1F2937; }
+/* ผลลัพธ์/ยืนยัน: เขียวนุ่มลง */
+.cashpay.v2 { --ok: #22A779; --ok-d: #1E9A6F; --ok-bg: #EAF7F1; }
+.v2 .resbox.ok { background: linear-gradient(160deg, #2BB283, #1E9A6F); box-shadow: 0 6px 18px rgba(30,154,111,.18); }
+.v2 .gobtn.ready { background: #1E9A6F; box-shadow: 0 5px 0 #187E5B; animation: none; }
+.v2 .gobtn.ready:active { box-shadow: 0 1px 0 #187E5B; }
+
+/* ===== 11/12/2026 (6) ตัวเลขกึ่งกลางปุ่มจริง — ฟอนต์ไทยเว้นที่ใต้บรรทัดไว้ให้สระล่าง ตัวเลขจึงลอยสูง: ดันลง ~0.1em + ชดเชยเงาใต้ปุ่ม ===== */
+.v2 .bank, .v2 .coin, .v2 .keypad button, .v2 .quick button:not(.exact) { line-height: 1; padding-top: .22em; padding-bottom: 0; display: flex; align-items: center; justify-content: center; }
+.v2 .quick button.exact { line-height: 1.05; padding-top: .14em; padding-bottom: 0; }
+.pinpad button, .keypad button { line-height: 1; padding-top: .2em; }
