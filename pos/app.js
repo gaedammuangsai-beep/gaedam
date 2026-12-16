@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261211f';
+  var APP_VERSION = '20261216c';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -298,7 +298,8 @@
         uuid: uuid(), event_id: S.eventId, sale_date: date, sold_at: nowStr(), queue_no: q, device_name: S.device,
         items: S.cart.map(function (l) {
           return { menu_id: l.menu_id, category_id: l.category_id, name: l.name, unit_price: l.unit_price, qty: l.qty,
-            toppings: l.toppings.map(function (x) { return { id: x.id, name: x.name, price: x.price }; }), line_total: r2(lineUnit(l) * l.qty) };
+            toppings: l.toppings.map(function (x) { return { id: x.id, name: x.name, price: x.price }; }), line_total: r2(lineUnit(l) * l.qty),
+            note: l.note || '' };
         }),
         discounts: t.discounts, subtotal: t.sub, promo_discount: t.promoAmt, bill_discount: t.billAmt,
         bill_discount_reason: S.disc && t.billAmt > 0 ? (S.disc.reason || '') : '', total: t.total,
@@ -580,9 +581,11 @@
       var m = S.menuById[l.menu_id], hasTop = m && m.topping_group_id;
       return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">฿' + money(l.unit_price) +
         (l.toppings.length ? ' + ' + esc(l.toppings.map(function (x) { return x.name + ' ' + money(x.price); }).join(', ')) : '') + '</div>' +
-        (hasTop ? '<a href="#" data-act="editTop" data-i="' + i + '" class="small b">' + (l.toppings.length ? 'แก้ท็อปปิ้ง' : '+ ท็อปปิ้ง') + '</a>' : '') + '</div>' +
+        '<div class="lacts">' + (hasTop ? '<a href="#" data-act="editTop" data-i="' + i + '" class="small b">' + (l.toppings.length ? 'แก้ท็อปปิ้ง' : '+ ท็อปปิ้ง') + '</a>' : '') +
+        (l.note ? '' : '<a href="#" data-act="note" data-i="' + i + '" class="small b addnote">+ หมายเหตุ</a>') + '</div></div>' +
         '<div class="qty"><button data-act="qty" data-i="' + i + '" data-d="-1" aria-label="ลด">−</button><span>' + l.qty + '</span><button data-act="qty" data-i="' + i + '" data-d="1" aria-label="เพิ่ม">+</button></div>' +
-        '<div class="lt">' + money(lineUnit(l) * l.qty) + '</div></div>';
+        '<div class="lt">' + money(lineUnit(l) * l.qty) + '</div>' +
+        (l.note ? '<button class="lnote" data-act="note" data-i="' + i + '"><span class="ic">📝</span><span class="tx">' + esc(l.note) + '</span><span class="ed">แก้</span></button>' : '') + '</div>';
     }).join('');
     var promos = t.promos.map(function (d) { return '<div class="r promo"><span>' + esc(d.label) + '</span><span>−' + money(d.amount) + '</span></div>'; }).join('');
     var pay = p.channels.map(function (c) {
@@ -638,8 +641,44 @@
     }).then(function (r) {
       if (!r.isConfirmed) return;
       var tops = g.toppings.filter(function (t) { return st.sel[t.id]; }).map(function (t) { return { id: t.id, name: t.name, price: t.price }; });
-      if (editIdx >= 0) S.cart.splice(editIdx, 1);
-      addLine(m, tops, st.qty);
+      var keepNote = '';
+      if (editIdx >= 0) { keepNote = (S.cart[editIdx] || {}).note || ''; S.cart.splice(editIdx, 1); }
+      addLine(m, tops, st.qty, keepNote, editIdx);
+    });
+  }
+  // ---------- หมายเหตุต่อรายการ (16/12/2026) เช่น "ผสมกัน มะพร้าว2 เผือก1" — ไม่มีผลกับราคา · จำ 8 ข้อความล่าสุดไว้กดซ้ำได้
+  function recentNotes() { try { return JSON.parse(localStorage.getItem('gd_pos_notes') || '[]'); } catch (e) { return []; } }
+  function rememberNote(n) {
+    if (!n) return;
+    var a = recentNotes().filter(function (x) { return x !== n; }); a.unshift(n);
+    try { localStorage.setItem('gd_pos_notes', JSON.stringify(a.slice(0, 8))); } catch (e) {}
+  }
+  function notePopup(i) {
+    var l = S.cart[i]; if (!l) return;
+    var chips = recentNotes().map(function (n) { return '<button type="button" class="nchip" data-n="' + esc(n) + '">' + esc(n) + '</button>'; }).join('');
+    SW.fire({
+      title: 'หมายเหตุ · ' + esc(l.name) + (l.qty > 1 ? ' ×' + l.qty : ''), width: 600,
+      html: '<textarea id="noteTxt" class="note-in" maxlength="100" rows="3" placeholder="เช่น ผสมกัน มะพร้าว2 เผือก1 · หวานน้อย · แยกถุง">' + esc(l.note || '') + '</textarea>' +
+        '<div class="note-cnt"><span id="noteCnt">' + (l.note || '').length + '</span>/100</div>' +
+        (chips ? '<div class="small muted" style="margin:8px 0 6px">ใช้บ่อย (แตะเพื่อใส่)</div><div class="nchips">' + chips + '</div>' : ''),
+      showCancelButton: true, showDenyButton: !!l.note, denyButtonText: 'ลบหมายเหตุ', confirmButtonText: 'บันทึกหมายเหตุ',
+      didOpen: function (popup) {
+        var ta = document.getElementById('noteTxt');
+        ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+        ta.addEventListener('input', function () { document.getElementById('noteCnt').textContent = ta.value.length; });
+        popup.addEventListener('click', function (e) {
+          var b = e.target.closest('.nchip'); if (!b) return;
+          var v = ta.value.trim(), add = b.dataset.n;
+          ta.value = (v ? v + ' ' : '') + add; ta.value = ta.value.slice(0, 100); ta.dispatchEvent(new Event('input')); ta.focus();
+        });
+      },
+      preConfirm: function () { return document.getElementById('noteTxt').value.replace(/\s+/g, ' ').trim().slice(0, 100); }
+    }).then(function (r) {
+      var line = S.cart[i]; if (!line) return;
+      if (r.isConfirmed) { line.note = r.value; rememberNote(r.value); }
+      else if (r.isDenied) line.note = '';
+      else return;
+      saveCart(); render();
     });
   }
   function discountPopup() {
@@ -695,11 +734,13 @@
       }).then(countPending).then(loadDay).then(function () { render(); toast('ยกเลิกบิลแล้ว'); sync(false); });
     });
   }
-  function lineKey(menuId, tops) { return menuId + ':' + tops.map(function (t) { return t.id; }).sort().join(','); }
-  function addLine(m, tops, qty) {
-    var k = lineKey(m.id, tops), f = null;
-    S.cart.forEach(function (l) { if (lineKey(l.menu_id, l.toppings) === k) f = l; });
-    if (f) f.qty += qty; else S.cart.push({ menu_id: m.id, category_id: m.category_id, name: m.name, unit_price: m.price, toppings: tops, qty: qty });
+  function lineKey(menuId, tops, note) { return menuId + ':' + tops.map(function (t) { return t.id; }).sort().join(',') + '|' + (note || ''); }
+  function addLine(m, tops, qty, note, at) {
+    note = note || '';
+    var k = lineKey(m.id, tops, note), f = null;
+    S.cart.forEach(function (l) { if (lineKey(l.menu_id, l.toppings, l.note) === k) f = l; });
+    var nl = { menu_id: m.id, category_id: m.category_id, name: m.name, unit_price: m.price, toppings: tops, qty: qty, note: note };
+    if (f) f.qty += qty; else if (at >= 0) S.cart.splice(at, 0, nl); else S.cart.push(nl);
     saveCart(); render();
   }
 
@@ -788,7 +829,10 @@
     var b = S.done;
     return '<div class="done"><div style="font-size:22px;color:var(--teal);font-weight:600">ชำระแล้ว ฿' + money(b.total) + ' · ' + esc(b.channel_name) +
       (b.change ? ' · ทอน ฿' + money(b.change) : '') + '</div><div class="muted" style="font-size:28px">หมายเลขคิวของคุณ</div><div class="qnum">' + b.queue_no + '</div>' +
-      (b.discounts.length ? discNotes(b.discounts) : '') + '<div class="muted" style="font-size:18px">กรุณารอเรียกคิว · ขอบคุณค่ะ</div>' +
+      (b.discounts.length ? discNotes(b.discounts) : '') +
+      (b.items.some(function (i) { return i.note; }) ? '<div class="done-notes"><div class="b">หมายเหตุในบิลนี้</div>' + b.items.filter(function (i) { return i.note; }).map(function (i) {
+        return '<div><b>' + esc(i.name) + ' ×' + i.qty + '</b> <span class="dnote">📝 ' + esc(i.note) + '</span></div>'; }).join('') + '</div>' : '') +
+      '<div class="muted" style="font-size:18px">กรุณารอเรียกคิว · ขอบคุณค่ะ</div>' +
       '<button class="btn pri xl" style="min-width:320px;margin-top:18px" data-act="nextBill">บิลถัดไป</button></div>';
   }
   function confirmPay() {
@@ -824,7 +868,7 @@
     var chRows = Object.keys(byCh).map(function (k) { return '<tr><td>' + esc(k) + '</td><td class="n">' + money(byCh[k]) + '</td></tr>'; }).join('');
     var rows = bills.map(function (b) {
       var v = b.status === 'VOID';
-      return '<tr class="' + (v ? 'void' : '') + '"><td class="b">' + b.queue_no + '</td><td>' + hhmm(b.sold_at) + '</td><td class="small">' + esc(b.items.map(function (i) { return i.name + '×' + i.qty; }).join(', ')) +
+      return '<tr class="' + (v ? 'void' : '') + '"><td class="b">' + b.queue_no + '</td><td>' + hhmm(b.sold_at) + '</td><td class="small">' + b.items.map(function (i) { return esc(i.name + '×' + i.qty) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') +
         (b.discounts.length ? '<div class="promo small" style="color:var(--teal-ink)">' + esc(b.discounts.map(function (d) { return d.label + ' −' + money(d.amount); }).join(' · ')) + '</div>' : '') + '</td>' +
         '<td>' + esc(b.channel_name) + '</td><td class="n b">' + money(b.total) + '</td><td class="small">' + (b.synced ? '<span style="color:var(--teal)">ส่งแล้ว</span>' : '<span style="color:var(--warn-ink)">รอส่ง</span>') +
         (b.sync_error ? '<div style="color:var(--red)">' + esc(b.sync_error) + '</div>' : '') + (v ? '<div>ยกเลิก: ' + esc(b.void_reason || '') + '</div>' : '') + '</td>' +
@@ -854,7 +898,7 @@
 
   // ================================================================== การกด
   // กันกดซ้ำรัวๆ (10/12/2026): ปุ่มเดิมกดซ้ำเร็วเกินไปจะไม่ทำงาน — ปุ่มงานหนัก (จ่ายเงิน/ส่งข้อมูล/เปลี่ยนหน้า) เว้น 0.8 วิ
-  var SLOW = { payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
+  var SLOW = { note: 1, payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
   var FAST = { cashKey: 1, pin: 1, cashAdd: 1 };   // ตัวเลข/แบงก์ ตั้งใจกดซ้ำได้ (แต่กันเด้งซ้ำจากนิ้วเดียว)
   var lastTap = { k: '', t: 0 };
   document.addEventListener('click', function (ev) {
@@ -911,6 +955,7 @@
       case 'clear':
         ask('ล้างบิลนี้?', 'รายการในบิลปัจจุบันจะถูกลบทั้งหมด', 'ล้างบิล', true).then(function (yes) { if (yes) { S.cart = []; S.disc = null; saveCart(); render(); } });
         return;
+      case 'note': notePopup(+d.i); return;
       case 'editTop':
         var ln = S.cart[+d.i], sel = {}; if (!ln) return; ln.toppings.forEach(function (t) { sel[t.id] = 1; });
         toppingPopup(ln.menu_id, sel, ln.qty, +d.i); return;
