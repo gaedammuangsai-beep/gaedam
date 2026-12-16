@@ -4,9 +4,9 @@
  * อัปเดต: เปลี่ยน VERSION ทุกครั้งที่แก้ไฟล์แอป — มีเน็ตเมื่อไรเครื่องจะโหลดชุดใหม่ (ข้อมูลบิลอยู่ใน IndexedDB ไม่หาย)
  */
 'use strict';
-var VERSION = 'gdpos-20261211f';
-var FILES = ['./', './index.html', './app.css?v=20261211f', './app.js?v=20261211f', './qrcode.js?v=1.4.4', './sweetalert2.min.js?v=11.10.5', './nst-thai-400.woff2', './nst-latin-400.woff2', './nst-thai-600.woff2', './nst-latin-600.woff2', './nst-thai-700.woff2', './nst-latin-700.woff2',
-  './manifest.webmanifest', './guide.json?v=20261211f', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+var VERSION = 'gdpos-20261216c';
+var FILES = ['./', './index.html', './app.css?v=20261216c', './app.js?v=20261216c', './qrcode.js?v=1.4.4', './sweetalert2.min.js?v=11.10.5', './nst-thai-400.woff2', './nst-latin-400.woff2', './nst-thai-600.woff2', './nst-latin-600.woff2', './nst-thai-700.woff2', './nst-latin-700.woff2',
+  './manifest.webmanifest?v=gd2', './guide.json?v=20261216c', './icon-192.png?v=gd2', './icon-512.png?v=gd2', './apple-touch-icon.png?v=gd2'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
