@@ -400,3 +400,28 @@ button, input, select, textarea { font-family: inherit; }
 .v2 .bank, .v2 .coin, .v2 .keypad button, .v2 .quick button:not(.exact) { line-height: 1; padding-top: .22em; padding-bottom: 0; display: flex; align-items: center; justify-content: center; }
 .v2 .quick button.exact { line-height: 1.05; padding-top: .14em; padding-bottom: 0; }
 .pinpad button, .keypad button { line-height: 1; padding-top: .2em; }
+
+/* ===== 16/12/2026 หมายเหตุต่อรายการ — ป้ายเหลืองอำพันเด่น อ่านง่าย ===== */
+.line { align-items: flex-start; }
+.line .lthumb, .line .qty, .line .lt { margin-top: 2px; }
+.line .lacts { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 2px; }
+.line .addnote { color: #B45309; }
+.lnote { display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: 6px 0 2px; padding: 8px 10px; text-align: left;
+  background: #FEF3C7; border: 1.5px solid #F59E0B; border-radius: 10px; color: #78350F; font-weight: 700; font-size: 15px; line-height: 1.35; word-break: break-word; }
+.lnote .ic { flex-shrink: 0; }
+.lnote:active { background: #FDE68A; }
+.dnote { display: inline-block; background: #FEF3C7; color: #78350F; border: 1px solid #F59E0B; border-radius: 8px; padding: 1px 8px; font-weight: 700; }
+.done-notes { background: #FFFBEB; border: 1.5px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin: 10px 0; text-align: left; min-width: 420px; font-size: 18px; }
+.done-notes > div + div { margin-top: 6px; }
+.done-notes .b { color: #92400E; margin-bottom: 6px; }
+.gd-swal .note-in { width: 100%; font: inherit; font-size: 20px; padding: 12px 14px; border: 2px solid #F59E0B; border-radius: 12px; background: #FFFBEB; color: #78350F; resize: none; }
+.gd-swal .note-in:focus { outline: none; box-shadow: 0 0 0 4px rgba(245,158,11,.2); }
+.gd-swal .note-cnt { text-align: right; font-size: 13px; color: var(--muted); }
+.gd-swal .nchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.gd-swal .nchip { height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #FCD34D; background: #FFFBEB; color: #78350F; font-weight: 600; font-size: 15px; }
+.gd-swal .nchip:active { background: #FDE68A; }
+.line { flex-wrap: wrap; }
+.line .grow { min-width: 0; }
+.line .lnote { flex: 0 0 calc(100% - 52px); margin: 2px 0 2px 52px; }
+.lnote .tx { flex: 1; }
+.lnote .ed { flex-shrink: 0; font-size: 13px; font-weight: 700; color: #B45309; background: #fff; border: 1px solid #F59E0B; border-radius: 6px; padding: 0 8px; }
