@@ -426,3 +426,9 @@ button, input, select, textarea { font-family: inherit; }
 .line .lnote { flex: 0 0 calc(100% - 52px); margin: 2px 0 2px 52px; }
 .lnote .tx { flex: 1; }
 .lnote .ed { flex-shrink: 0; font-size: 13px; font-weight: 700; color: #B45309; background: #fff; border: 1px solid #F59E0B; border-radius: 6px; padding: 0 8px; }
+/* 17/12/2026 บิลที่ ERP ไม่รับ + ปิดยอดวัน */
+.pill.red { background: #FBE4E1; color: var(--red); }
+.note.bad, .bad { color: var(--red); }
+.note.bad { background: #FBE4E1; }
+.cd-sum { text-align: left; display: flex; flex-direction: column; gap: 4px; font-size: 17px; }
+.cd-t { width: 100%; margin-top: 10px; text-align: left; }
