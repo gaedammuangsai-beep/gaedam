@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261217a';
+  var APP_VERSION = '20261217d';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -179,7 +179,7 @@
   var S = {
     view: 'boot', token: '', device: '', base: '', online: null, needPin: false,
     events: [], eventId: 0, pack: null, cat: 'ALL',
-    cart: [], disc: null, pending: 0, syncing: false, lastSync: '', lastSyncMsg: '',
+    cart: [], disc: null, pending: 0, syncing: false, lastSync: '', lastSyncMsg: '', attn: {},
     pay: null, done: null, pin: '', pinMsg: '', busy: false, sheet: null, dayDate: '', dayBills: [],
     menuById: {}, groupById: {}, catById: {}
   };
@@ -330,6 +330,23 @@
     return o;
   }
 
+  /** ข้อความ "ต้องจัดการ" จาก ERP ต่องาน+วัน (17/12/2026) — msg null = ล้าง */
+  function setAttn(eventId, date, msg) {
+    var k = eventId + '|' + String(date || '').slice(0, 10);
+    if (msg) S.attn[k] = { msg: msg, at: nowStr() }; else delete S.attn[k];
+    kvSet('attn', S.attn);
+  }
+  /** วันขายอยู่นอกช่วงวันงาน (ตามเมนูที่โหลดล่าสุด) → ยอดจะไม่เข้าใบยอดขาย */
+  function outOfRange(date) {
+    var e = S.pack && S.pack.event; if (!e || !e.start_date || !e.end_date) return false;
+    return date < String(e.start_date).slice(0, 10) || date > String(e.end_date).slice(0, 10);
+  }
+  function rangeNote(date) {
+    if (!outOfRange(date)) return '';
+    var e = S.pack.event;
+    return '<div class="note bad"><b>⚠ วันที่ ' + esc(thDate(date)) + ' ไม่อยู่ในช่วงวันงาน ' + esc(e.code) + ' (' + esc(thDate(e.start_date)) + ' – ' + esc(thDate(e.end_date)) + ')</b><br>' +
+      'บิลยังเก็บและส่งได้ แต่ยอดจะไม่เข้าใบยอดขาย — เลือกงานให้ถูก (ปุ่ม "เปลี่ยนงาน") หรือให้เจ้าของร้านแก้วันงานใน ERP แล้วกด "โหลดเมนู/ราคาใหม่"</div>';
+  }
   var syncTimer = null;
   function sync(manual) {
     if (S.syncing) return Promise.resolve();
@@ -353,7 +370,7 @@
               d.accepted.concat(d.skipped).forEach(function (u) { okSet[u] = 1; });
               sent += d.accepted.length; skipped += d.skipped.length;
               (d.errors || []).forEach(function (e) { errs.push(e); });
-              (d.days || []).forEach(function (x) { if (x.status !== 'OK') attention.push(x); });
+              (d.days || []).forEach(function (x) { if (x.status !== 'OK') attention.push(x); setAttn(x.event_id, x.date, x.status === 'OK' ? null : x.message); });
               var vOk = {}; d.voids_accepted.concat(d.voids_skipped).forEach(function (u) { vOk[u] = 1; });
               var errMap = {}; (d.errors || []).forEach(function (e) { errMap[e.uuid] = e.error; });
               return Promise.all(ch.bills.map(function (b) {
@@ -367,7 +384,7 @@
         if (!stopped) {
           S.lastSync = nowStr();
           S.lastSyncMsg = 'ส่งแล้ว ' + sent + ' บิล' + (skipped ? ' (มีอยู่แล้ว ' + skipped + ')' : '') + (errs.length ? ' · ERP ไม่รับ ' + errs.length + ' บิล: ' + errs[0].error : '')
-            + (attention.length ? ' · ERP แจ้ง: ' + attention[0].message : '');
+            + (attention.length ? ' · ERP แจ้งให้จัดการ ' + attention.length + ' วัน' : '');
           kvSet('lastSync', { at: S.lastSync, msg: S.lastSyncMsg });
           if (manual) toast(S.lastSyncMsg, errs.length > 0);
           else if (errs.length && errs.length !== S.lastErrN) toast('ERP ไม่รับ ' + errs.length + ' บิล: ' + errs[0].error + ' — แจ้งเจ้าของร้าน', true);
@@ -557,7 +574,7 @@
     var ch = p.channels.map(function (c) { return c.name; }).join(', ');
     var noPP = p.channels.some(function (c) { return c.kind === 'PROMPTPAY'; }) && ppMode(p.promptpay) === 'NONE';
     return topBar(e.name, e.code + ' · ' + thDate(e.start_date) + ' – ' + thDate(e.end_date), '<button class="btn" data-act="go" data-v="events">เปลี่ยนงาน</button>') +
-      '<div class="page">' + updateBanner() + '<div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
+      '<div class="page">' + updateBanner() + rangeNote(today()) + '<div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
       '<table class="t"><tr><td class="muted">เมนูที่เปิดขาย</td><td class="n b">' + p.menus.length + ' เมนู · ' + p.categories.length + ' หมวด</td></tr>' +
       '<tr><td class="muted">ท็อปปิ้ง</td><td class="n b">' + p.topping_groups.reduce(function (s, g) { return s + g.toppings.length; }, 0) + ' รายการ</td></tr>' +
       '<tr><td class="muted">โปรโมชั่นของงานนี้</td><td class="n b">' + p.promotions.length + ' โปร</td></tr>' +
@@ -602,7 +619,7 @@
     var pay = p.channels.map(function (c) {
       return '<button class="btn ' + (c.kind === 'PROMPTPAY' ? 'pri' : 'out') + '" data-act="pay" data-id="' + c.id + '"' + (S.cart.length ? '' : ' disabled') + '>' + esc(c.name) + '</button>';
     }).join('');
-    return topBar(p.event.name, p.event.code + ' · วันที่ ' + thDate(today()),
+    return topBar(p.event.name, p.event.code + ' · วันที่ ' + thDate(today()) + (outOfRange(today()) ? ' · ⚠ นอกช่วงวันงาน' : ''),
       '<div class="q-next"><div class="sub">คิวถัดไป</div><b id="qn">…</b></div><button class="btn" data-act="go" data-v="day">' + ICON.menu + ' ยอด/ส่งข้อมูล</button>') +
       '<div class="sell"><main class="menu-side"><div class="cats">' + cats + '</div><div class="grid">' + (menus || '<div class="empty">ไม่มีเมนูในหมวดนี้</div>') + '</div></main>' +
       '<aside class="cart"><div class="cart-head"><h2>บิลปัจจุบัน</h2><button class="btn danger" style="height:40px" data-act="clear"' + (S.cart.length ? '' : ' disabled') + '>ล้างบิล</button></div>' +
@@ -887,6 +904,7 @@
       return api('GET', '/day?event_id=' + evId + '&date=' + date).then(function (res) {
         if (!res.ok) return SW.fire({ icon: 'error', title: 'เทียบยอดกับ ERP ไม่ได้', html: esc(res.error || 'เชื่อม ERP ไม่ได้') + '<br>บิลส่งครบแล้ว ลองกดอีกครั้งเมื่อเน็ตดีขึ้น', confirmButtonText: 'ตกลง' });
         var e = res.data, same = e.bills === loc.bills && Math.abs(e.total - loc.total) < 0.01;
+        setAttn(evId, date, e.sheet && e.sheet.status === 'ATTENTION' ? e.sheet.message : null); if (S.view === 'day') render();
         var erpCh = {}; (e.payments || []).forEach(function (p) { erpCh[p.payment_channel_id] = p; });
         var rows = Object.keys(byCh).map(function (k) {
           var x = erpCh[k] || { amount: 0, n: 0 }, ok = Math.abs(x.amount - byCh[k].amt) < 0.01;
@@ -913,44 +931,86 @@
       S.errBills = all.filter(function (b) { return !b.synced && b.sync_error; });
     });
   }
+  /* หน้า ยอด/ส่งข้อมูล — แบบ A (Sun เลือก 17/12/2026): หน้าเดียว
+   * ซ้าย = ยอดสุทธิ + ยอดตามช่องทาง (ใช้นับเงิน) + รายการบิล (กรอง ทั้งหมด/รอส่ง/ยกเลิก)
+   * ขวา = กล่องสถานะ (สีบอกสถานะ + วิธีแก้) + การ์ด "ปิดร้านวันนี้" · ปุ่มเครื่องมืออยู่บนแถบหัว */
+  var DV_ICON = {
+    events: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>',
+    reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+  };
+  function dayState(dayRej) {
+    var e = S.pack.event, at = S.attn[S.eventId + '|' + S.dayDate];
+    if (S.syncing) return { c: 'blue', i: '⟳', t: 'กำลังส่งข้อมูลเข้า ERP…', d: 'รอสักครู่' };
+    if (S.rejected) {
+      var eb = (S.errBills || [])[0] || {};   // บิลที่มีปัญหาอาจอยู่คนละวันกับที่ดูอยู่ → ปุ่มพาไปวันนั้น
+      return { c: 'red', i: '⚠', t: 'ERP ไม่รับ ' + S.rejected + ' บิล', d: (eb.queue_no ? 'บิลคิว ' + eb.queue_no + (eb.sale_date !== S.dayDate ? ' วันที่ ' + thDate(eb.sale_date) : '') + ': ' : '') + (eb.sync_error || '') + ' · โทรแจ้งเจ้าของร้าน (บิลยังอยู่ในเครื่อง ไม่หาย)',
+        a: '<button class="btn" data-act="dayFilter" data-v="pending" data-date="' + esc(eb.sale_date || '') + '">ดูบิลที่มีปัญหา</button>' };
+    }
+    if (outOfRange(S.dayDate)) return { c: 'red', i: '📅', t: 'วันนี้อยู่นอกวันงาน', d: 'งาน ' + e.code + ' ตั้งไว้ ' + thDate(e.start_date) + ' – ' + thDate(e.end_date) + ' · ยอดวันนี้จะไม่เข้าใบยอดขาย เลือกงานใหม่ หรือให้เจ้าของร้านแก้วันงานแล้วกด "โหลดเมนู/ราคา"', a: '<button class="btn" data-act="go" data-v="events">เปลี่ยนงาน</button>' };
+    if (at) return { c: 'red', i: '⚠', t: 'ERP แจ้งให้จัดการ', d: at.msg + ' (' + hhmm(at.at) + ') · แจ้งเจ้าของร้าน' };
+    if (!S.token) return { c: 'warn', i: '🔒', t: 'ต้องใส่ PIN ก่อนส่งข้อมูล', d: (S.pending ? 'รอส่ง ' + S.pending + ' รายการ · ' : '') + 'บิลเก็บในเครื่องแล้ว ขายต่อได้', a: '<button class="btn" data-act="go" data-v="login">ใส่ PIN</button>' };
+    if (S.pending) return { c: 'warn', i: '⏳', t: 'รอส่ง ' + S.pending + ' รายการ', d: (S.online === false ? 'ไม่มีเน็ต หรือเครื่อง ERP ปิดอยู่ · ' : '') + 'บิลเก็บในเครื่องแล้ว ไม่หาย ระบบส่งเองเมื่อเชื่อมได้', a: '<button class="btn" data-act="syncNow"' + (S.syncing ? ' disabled' : '') + '>ลองส่งอีกครั้ง</button>' };
+    return { c: 'ok', i: '✓', t: 'ส่งเข้า ERP ครบแล้ว', d: (S.lastSync ? 'ส่งล่าสุด ' + thDate(S.lastSync) + ' ' + hhmm(S.lastSync) + ' · ' : '') + 'ส่งเองอัตโนมัติเมื่อมีเน็ต' };
+  }
   function viewDay() {
-    var bills = S.dayBills, paid = bills.filter(function (b) { return b.status !== 'VOID'; });
+    var bills = S.dayBills, paid = bills.filter(function (b) { return b.status !== 'VOID'; }), isToday = S.dayDate === today();
     var sum = paid.reduce(function (s, b) { return s + b.total; }, 0), disc = paid.reduce(function (s, b) { return s + b.promo_discount + b.bill_discount; }, 0);
-    var byCat = {}, byCh = {};
+    var byCh = {}, order = [];
     paid.forEach(function (b) {
-      b.items.forEach(function (i) { byCat[i.category_id] = (byCat[i.category_id] || 0) + i.line_total; });
-      byCh[b.channel_name] = (byCh[b.channel_name] || 0) + b.total;
+      var k = b.payment_channel_id;
+      if (!byCh[k]) { byCh[k] = { name: b.channel_name, kind: b.payment_kind, amt: 0, n: 0 }; order.push(k); }
+      byCh[k].amt += b.total; byCh[k].n++;
     });
-    var catRows = Object.keys(byCat).map(function (k) { return '<tr><td>' + esc((S.catById[k] || {}).name || ('หมวด ' + k)) + '</td><td class="n">' + money(byCat[k]) + '</td></tr>'; }).join('');
-    var chRows = Object.keys(byCh).map(function (k) { return '<tr><td>' + esc(k) + '</td><td class="n">' + money(byCh[k]) + '</td></tr>'; }).join('');
-    var rows = bills.map(function (b) {
+    order.sort(function (a, b) { var r = { CASH: 0, PROMPTPAY: 1 }; return (r[byCh[a].kind] == null ? 2 : r[byCh[a].kind]) - (r[byCh[b].kind] == null ? 2 : r[byCh[b].kind]); });
+    var unsent = bills.filter(function (b) { return !b.synced; }), voids = bills.filter(function (b) { return b.status === 'VOID'; });
+    var dayRej = bills.filter(function (b) { return !b.synced && b.sync_error; });
+    var f = S.dayFilter || 'all', shown = f === 'pending' ? unsent : f === 'void' ? voids : bills;
+    // ---- หัว: กลับ · ชื่อ · เครื่องมือ
+    var head = '<header class="top dv-top"><button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>' +
+      '<div class="grow"><div class="sub">' + esc(S.pack.event.name + ' · ' + S.pack.event.code) + '</div><h1>' + (isToday ? 'ยอดขายวันนี้' : 'ยอดขายวันที่ ' + esc(thDate(S.dayDate))) + '</h1></div>' +
+      '<button class="btn dv-ib" data-act="go" data-v="events">' + DV_ICON.events + 'เปลี่ยนงาน</button>' +
+      '<button class="btn dv-ib" data-act="reloadPack">' + DV_ICON.reload + 'โหลดเมนู/ราคา</button>' +
+      '<button class="btn dv-ib" data-act="go" data-v="login">' + DV_ICON.lock + 'PIN / เครื่อง</button></header>';
+    // ---- ซ้าย
+    var daysw = '<div class="row"><div class="dv-days"><button data-act="dayShift" data-d="-1" aria-label="วันก่อน">‹</button>' +
+      '<div data-act="dayShift" data-d="0">' + (isToday ? 'วันนี้ · ' : '') + esc(thDate(S.dayDate)) + '</div><button data-act="dayShift" data-d="1" aria-label="วันถัดไป">›</button></div>' +
+      (isToday ? '<span class="muted small">กด ‹ › ดูวันอื่น</span>' : '<button class="btn" data-act="dayShift" data-d="0">กลับวันนี้</button>') + '</div>';
+    var moneyHtml = '<div class="dv-money"><div class="dv-m tot"><div class="k">ยอดขายสุทธิ</div><div class="v">฿' + money(sum) + '</div><div class="n">' + paid.length + ' บิล' +
+      (voids.length ? ' · ยกเลิก ' + voids.length : '') + (disc > 0 ? ' · ส่วนลด ฿' + money(disc) : '') + '</div></div>' +
+      order.map(function (k) {
+        var c = byCh[k], ic = c.kind === 'CASH' ? '💵 ' : c.kind === 'PROMPTPAY' ? '📱 ' : '';
+        return '<div class="dv-m' + (c.kind === 'CASH' ? ' cash' : '') + '"><div class="k">' + ic + esc(c.name) + '</div><div class="v">฿' + money(c.amt) + '</div><div class="n">' + c.n + ' บิล</div></div>';
+      }).join('') + '</div>';
+    var rows = shown.map(function (b) {
       var v = b.status === 'VOID';
-      return '<tr class="' + (v ? 'void' : '') + '"><td class="b">' + b.queue_no + '</td><td>' + hhmm(b.sold_at) + '</td><td class="small">' + b.items.map(function (i) { return esc(i.name + '×' + i.qty) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') +
-        (b.discounts.length ? '<div class="promo small" style="color:var(--teal-ink)">' + esc(b.discounts.map(function (d) { return d.label + ' −' + money(d.amount); }).join(' · ')) + '</div>' : '') + '</td>' +
-        '<td>' + esc(b.channel_name) + '</td><td class="n b">' + money(b.total) + '</td><td class="small">' + (b.synced ? '<span style="color:var(--teal)">ส่งแล้ว</span>' : '<span style="color:var(--warn-ink)">รอส่ง</span>') +
-        (b.sync_error ? '<div style="color:var(--red)">' + esc(b.sync_error) + '</div>' : '') + (v ? '<div>ยกเลิก: ' + esc(b.void_reason || '') + '</div>' : '') + '</td>' +
-        '<td>' + (v ? '' : '<button class="btn danger" style="height:38px" data-act="void" data-u="' + b.uuid + '">ยกเลิก</button>') + '</td></tr>';
+      var tag = v ? '<span class="tag">ยกเลิก</span>' : b.sync_error ? '<span class="tag red">ERP ไม่รับ</span>' : b.synced ? '<span class="tag ok">ส่งแล้ว</span>' : '<span class="tag warn">รอส่ง</span>';
+      return '<div class="dv-br' + (v ? ' void' : '') + '"><span class="q">' + b.queue_no + '</span><span class="tm">' + hhmm(b.sold_at) + '</span>' +
+        '<span class="it">' + b.items.map(function (i) { return esc(i.name + '×' + i.qty) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') +
+        (b.discounts.length ? '<span class="sm promo">' + esc(b.discounts.map(function (d) { return d.label + ' −' + money(d.amount); }).join(' · ')) + '</span>' : '') +
+        (v && b.void_reason ? '<span class="sm">ยกเลิก: ' + esc(b.void_reason) + '</span>' : '') + (b.sync_error ? '<span class="sm bad">' + esc(b.sync_error) + '</span>' : '') + '</span>' +
+        '<span class="ch">' + esc(b.channel_name) + '</span><span class="amt">' + money(b.total) + '</span><span>' + tag + '</span>' +
+        '<span>' + (v ? '' : '<button class="btn danger sm" data-act="void" data-u="' + b.uuid + '">ยกเลิก</button>') + '</span></div>';
     }).join('');
-    var errNote = (S.errBills || []).length ? '<div class="note bad">มี ' + S.errBills.length + ' บิลที่ ERP ไม่รับ: ' + esc(S.errBills[0].sync_error) + ' — แจ้งเจ้าของร้าน (บิลยังอยู่ในเครื่อง)</div>' : '';
-    return topBar('ยอดวันที่ ' + thDate(S.dayDate), S.pack.event.name + ' · ' + S.pack.event.code, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>') +
-      '<div class="page">' + updateBanner() + '<div class="row wrap"><button class="btn" data-act="dayShift" data-d="-1">‹ วันก่อน</button><button class="btn" data-act="dayShift" data-d="0">วันนี้</button><button class="btn" data-act="dayShift" data-d="1">วันถัดไป ›</button></div>' +
-      '<div class="stat"><div class="card"><div class="muted">ยอดขายสุทธิ</div><div>฿' + money(sum) + '</div></div><div class="card"><div class="muted">บิล (ยกเลิก ' + (bills.length - paid.length) + ')</div><div>' + paid.length + '</div></div>' +
-      '<div class="card"><div class="muted">ส่วนลด + โปรรวม</div><div>฿' + money(disc) + '</div></div></div>' +
-      '<div class="cols"><div class="card"><div class="b" style="margin-bottom:6px">ตามหมวดสินค้า (ก่อนลด)</div><table class="t">' + (catRows || '<tr><td class="muted">ยังไม่มียอด</td></tr>') + '</table>' +
-      '<div class="b" style="margin:10px 0 6px">ตามช่องทางชำระ</div><table class="t">' + (chRows || '<tr><td class="muted">—</td></tr>') + '</table></div>' +
-      '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="b" style="font-size:18px">ส่งข้อมูลเข้า ERP</div>' +
-      '<button class="btn pri xl" data-act="closeDay">ปิดยอดวันที่ ' + esc(thDate(S.dayDate)) + ' · ส่งครบ + เทียบยอดกับ ERP</button>' +
-      '<div class="row"><span class="grow muted">รอส่ง</span><b>' + S.pending + ' รายการ</b></div><div class="row"><span class="grow muted">ส่งล่าสุด</span><b>' + esc(S.lastSync ? thDate(S.lastSync) + ' ' + hhmm(S.lastSync) : '—') + '</b></div>' +
-      (S.lastSyncMsg ? '<div class="small muted">' + esc(S.lastSyncMsg) + '</div>' : '') + errNote +
-      (S.token ? '<button class="btn pri lg" data-act="syncNow"' + (S.syncing ? ' disabled' : '') + '>' + (S.syncing ? 'กำลังส่ง…' : 'ส่งข้อมูลตอนนี้') + '</button>'
-        : '<button class="btn pri lg" data-act="go" data-v="login">ใส่ PIN เพื่อส่งข้อมูล</button>') +
-      '<div class="small muted">ส่งเองอัตโนมัติเมื่อมีเน็ต · บิลที่ ERP มีแล้วจะถูกข้าม ไม่บันทึกซ้ำ</div>' +
-      '<div class="b" style="margin-top:6px">ไม่มีเน็ต? Export เป็นไฟล์</div><div class="small muted">ได้ไฟล์ .gdpos (บิลทั้งงาน ' + (S.eventBillCount || 0) + ' บิล) ส่งทาง LINE/AirDrop แล้วนำเข้าที่ ERP › อีเวนต์ › POS ออกงาน › นำเข้าไฟล์ — นำเข้าซ้ำได้ ไม่เกิดยอดซ้ำ</div>' +
-      '<button class="btn out" data-act="export">Export ไฟล์ทั้งงาน</button></div></div>' +
-      '<div class="card"><div class="b" style="margin-bottom:6px">บิล</div><table class="t"><thead><tr><th>คิว</th><th>เวลา</th><th>รายการ</th><th>ช่องทาง</th><th class="n">ยอด</th><th>สถานะ</th><th></th></tr></thead><tbody>' +
-      (rows || '<tr><td colspan="7" class="muted">ยังไม่มีบิล</td></tr>') + '</tbody></table></div>' +
-      '<div class="row wrap"><button class="btn" data-act="go" data-v="events">เปลี่ยนงาน</button><button class="btn" data-act="reloadPack">โหลดเมนู/ราคาใหม่</button>' +
-      '<button class="btn" data-act="go" data-v="login">ใส่ PIN ใหม่ / เปลี่ยนชื่อเครื่อง</button><span class="grow"></span><span class="small muted">' + esc(S.device) + '</span></div></div>';
+    var seg = [['all', 'ทั้งหมด ' + bills.length], ['pending', 'รอส่ง ' + unsent.length], ['void', 'ยกเลิก ' + voids.length]].map(function (x) {
+      return '<button class="' + (f === x[0] ? 'on' : '') + (x[0] === 'pending' && dayRej.length ? ' bad' : '') + '" data-act="dayFilter" data-v="' + x[0] + '">' + x[1] + '</button>';
+    }).join('');
+    var billCard = '<div class="card dv-bills"><div class="dv-bh"><b class="grow">บิล' + (isToday ? 'วันนี้' : 'วันที่ ' + esc(thDate(S.dayDate))) + '</b><div class="dv-seg">' + seg + '</div></div>' +
+      (rows ? '<div class="dv-list' + (shown.length > 10 ? ' scroll' : '') + '">' + rows + '</div>' : '<div class="empty">' + (f === 'all' ? 'ยังไม่มีบิลในวันนี้' : 'ไม่มีบิลในกลุ่มนี้') + '</div>') + '</div>';
+    // ---- ขวา
+    var st = dayState(dayRej);
+    var stBox = '<section class="dv-st ' + st.c + '"><div class="t"><span class="ic">' + st.i + '</span><span>' + esc(st.t) + '</span></div><div class="d">' + esc(st.d) + '</div>' +
+      (st.c === 'ok' ? '<div class="dv-chips"><div>รอส่ง<b>' + S.pending + '</b></div><div>ERP ไม่รับ<b>' + (S.rejected || 0) + '</b></div></div>' : '') +
+      (st.a ? '<div class="dv-sa">' + st.a + '</div>' : '') + '</section>';
+    var close = '<div class="card dv-close"><h3>' + (isToday ? 'ปิดร้านวันนี้' : 'ปิดยอดวันที่ ' + esc(thDate(S.dayDate))) + '</h3><div class="muted">กดตอนเลิกขาย ก่อนนับเงิน</div>' +
+      '<ol class="dv-steps"><li class="' + (S.pending ? '' : 'done') + '"><span class="no">' + (S.pending ? '1' : '✓') + '</span>ส่งบิลเข้า ERP ให้ครบ</li>' +
+      '<li><span class="no">2</span>เทียบยอดเครื่องนี้กับ ERP</li><li><span class="no">3</span>นับเงินสดในแอป Event แล้วให้เจ้าของร้านยืนยัน</li></ol>' +
+      (S.token ? '<button class="btn pri dv-big" data-act="closeDay">' + (isToday ? 'ปิดยอดวันนี้' : 'ปิดยอดวันนี้ (' + esc(thDate(S.dayDate)) + ')') + '</button>' +
+        '<button class="btn out lg" data-act="syncNow"' + (S.syncing ? ' disabled' : '') + '>' + (S.syncing ? 'กำลังส่ง…' : 'ส่งข้อมูลตอนนี้') + '</button>'
+        : '<button class="btn pri dv-big" data-act="go" data-v="login">ใส่ PIN เพื่อส่งข้อมูล</button>') + '</div>';
+    var foot = '<div class="dv-foot"><span>ไม่มีเน็ตทั้งวัน?</span><a href="#" data-act="export">Export ไฟล์ส่งเจ้าของร้าน (' + (S.eventBillCount || 0) + ' บิล) ›</a></div>' +
+      '<div class="dv-foot"><span>เครื่อง: ' + esc(S.device || '-') + '</span></div>';
+    return head + '<div class="dv-body"><div class="dv-left">' + updateBanner() + daysw + moneyHtml + billCard + '</div><aside class="dv-right">' + stBox + close + foot + '</aside></div>';
   }
   function addDays(ymd, n) { var d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 
@@ -972,7 +1032,7 @@
     lastTap = { k: key, t: now, slow: !!SLOW[a] };
     switch (a) {
       case 'go':
-        if (d.v === 'day') { S.dayDate = today(); loadDay().then(function () { go('day'); }); return; }
+        if (d.v === 'day') { S.dayDate = today(); S.dayFilter = 'all'; loadDay().then(function () { go('day'); }); return; }
         if (d.v === 'events') { go('events'); loadEvents().then(render); return; }
         if (d.v === 'login') { S.pin = ''; S.pinMsg = ''; }
         go(d.v);
@@ -1056,6 +1116,10 @@
       case 'syncNow': sync(true).then(render); render(); return;
       case 'export': exportFile(); return;
       case 'closeDay': closeDay(); return;
+      case 'dayFilter':
+        S.dayFilter = d.v;
+        if (d.date && d.date !== S.dayDate) { S.dayDate = d.date; loadDay().then(render); return; }
+        render(); return;
       case 'dayShift': S.dayDate = +d.d === 0 ? today() : addDays(S.dayDate, +d.d); loadDay().then(render); return;
       case 'void':
         var vb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (vb) voidPopup(vb); return;
@@ -1072,10 +1136,11 @@
     if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () {}); }
     loadGuide();
     openDB().then(function () {
-      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync')]);
+      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync'), kvGet('attn')]);
     }).then(function (r) {
       S.token = r[0] || ''; S.device = r[1] || ''; S.base = r[2] || ''; S.events = r[4] || [];
       if (r[6]) { S.lastSync = r[6].at; S.lastSyncMsg = r[6].msg; }
+      S.attn = r[7] || {};
       var evId = r[3] || 0, cart = r[5];
       return countPending().then(function () {
         if (!evId) return null;
