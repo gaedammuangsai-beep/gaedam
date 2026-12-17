@@ -432,3 +432,77 @@ button, input, select, textarea { font-family: inherit; }
 .note.bad { background: #FBE4E1; }
 .cd-sum { text-align: left; display: flex; flex-direction: column; gap: 4px; font-size: 17px; }
 .cd-t { width: 100%; margin-top: 10px; text-align: left; }
+/* 17/12/2026 หน้า ยอด/ส่งข้อมูล ใหม่ */
+.dtools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dnav { display: flex; gap: 6px; } .dnav .btn:first-child, .dnav .btn:last-child { min-width: 52px; font-size: 22px; }
+.syncbox { border-radius: 18px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; border: 2px solid; }
+.syncbox.ok { background: #E9F6EE; border-color: #9BD3B0; color: #17603A; }
+.syncbox.warn { background: var(--warn-bg); border-color: #F0C49F; color: var(--warn-ink); }
+.syncbox.red { background: #FBE4E1; border-color: #E9A59B; color: var(--red); }
+.syncbox.blue { background: var(--blue-bg); border-color: #A9C3E0; color: var(--blue); }
+.sb-main { display: flex; align-items: center; gap: 14px; }
+.sb-ic { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,.75); display: grid; place-items: center; font-size: 26px; font-weight: 700; flex: none; }
+.sb-t { font-size: 22px; font-weight: 700; line-height: 1.25; } .sb-s { font-size: 15px; opacity: .9; }
+.sb-attn { margin: 0; }
+.sb-acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.sb-acts .btn.xl { flex: 2 1 320px; flex-direction: column; line-height: 1.2; } .sb-acts .btn.xl small { font-size: 13px; font-weight: 400; opacity: .85; }
+.sb-acts .btn.lg { flex: 1 1 200px; background: #fff; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.kpi .v { font-size: 26px; font-weight: 700; line-height: 1.3; } .kpi.main { border: 2px solid var(--teal); } .kpi.main .v { color: var(--teal); font-size: 30px; }
+.tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: #EFECE6; color: var(--muted); white-space: nowrap; }
+.tag.ok { background: #E9F6EE; color: #17603A; } .tag.warn { background: var(--warn-bg); color: var(--warn-ink); } .tag.red { background: #FBE4E1; color: var(--red); }
+.row .tag + .tag { margin-left: 6px; }
+.btn.sm { height: 38px; padding: 0 12px; font-size: 14px; }
+.right { text-align: right; }
+.sb-acts .btn.xl { height: auto; min-height: 72px; padding: 8px 18px; }
+/* 17/12/2026 หน้า ยอด/ส่งข้อมูล แบบ A (หน้าเดียว ซ้ายยอด+บิล ขวาสถานะ+ปิดยอด) */
+.dv-top .btn { height: 48px; }
+.dv-ib { background: rgba(255,255,255,.12) !important; color: #fff !important; border-color: rgba(255,255,255,.45) !important; }
+.dv-ib svg { width: 20px; height: 20px; }
+.dv-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 18px; padding: 18px 22px calc(18px + var(--safe-b)); align-items: start; }
+.dv-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.dv-right { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 12px; }
+.dv-days { display: flex; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.dv-days button { height: 52px; width: 56px; border: 0; background: #fff; font-size: 26px; color: var(--teal); }
+.dv-days div { padding: 0 18px; font-size: 19px; font-weight: 700; height: 52px; display: flex; align-items: center; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.dv-money { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.dv-m { border-radius: 18px; padding: 16px 18px; background: #fff; border: 1px solid var(--line); }
+.dv-m .k { font-size: 16px; color: var(--muted); } .dv-m .v { font-size: 38px; font-weight: 700; line-height: 1.15; margin-top: 4px; } .dv-m .n { font-size: 15px; color: var(--muted); }
+.dv-m.tot { background: var(--teal); color: #fff; border: 0; } .dv-m.tot .k, .dv-m.tot .n { color: #f3d9d9; }
+.dv-m.cash .v { color: #7A5A12; }
+.dv-bills { padding: 0; overflow: hidden; }
+.dv-bh { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); font-size: 19px; }
+.dv-seg { display: flex; background: var(--bg, #F6F1E9); border-radius: 10px; padding: 3px; }
+.dv-seg button { border: 0; background: transparent; padding: 8px 14px; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.dv-seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); } .dv-seg button.bad { color: var(--red); }
+.dv-bills .empty { padding: 24px 18px; }
+.dv-br { display: grid; grid-template-columns: 54px 56px minmax(0, 1fr) 120px 80px 96px 84px; gap: 6px; align-items: center; padding: 10px 18px; border-bottom: 1px solid #F1EBE1; font-size: 16px; }
+.dv-br:last-child { border-bottom: 0; }
+.dv-br .q { width: 44px; height: 44px; border-radius: 12px; background: #F6F1E9; display: grid; place-items: center; font-weight: 700; font-size: 19px; }
+.dv-br .tm, .dv-br .ch { color: var(--muted); font-size: 15px; }
+.dv-br .it { display: flex; flex-direction: column; gap: 2px; } .dv-br .it .sm { font-size: 13px; color: var(--muted); } .dv-br .it .promo { color: var(--teal-ink); }
+.dv-br .amt { text-align: right; font-weight: 700; font-size: 18px; padding-right: 8px; }
+.dv-br.void .q, .dv-br.void .it, .dv-br.void .amt, .dv-br.void .tm, .dv-br.void .ch { opacity: .5; } .dv-br.void .amt { text-decoration: line-through; }
+.dv-st { border-radius: 18px; padding: 18px 20px; border: 2px solid; display: flex; flex-direction: column; gap: 6px; }
+.dv-st.ok { background: #E6F4EC; border-color: #9BD3B0; color: #17603A; }
+.dv-st.warn { background: var(--warn-bg); border-color: #F0C49F; color: var(--warn-ink); }
+.dv-st.red { background: #FDE7E4; border-color: #E9A59B; color: var(--red); }
+.dv-st.blue { background: var(--blue-bg); border-color: #A9C3E0; color: var(--blue); }
+.dv-st .t { display: flex; align-items: center; gap: 12px; font-size: 23px; font-weight: 700; line-height: 1.25; }
+.dv-st .ic { width: 44px; height: 44px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 22px; flex: none; }
+.dv-st .d { font-size: 15px; line-height: 1.5; }
+.dv-chips { display: flex; gap: 10px; margin-top: 8px; } .dv-chips div { flex: 1; background: #fff; border-radius: 12px; padding: 8px 12px; font-size: 14px; color: var(--ink); } .dv-chips b { display: block; font-size: 22px; }
+.dv-sa .btn { width: 100%; margin-top: 8px; background: #fff; border: 2px solid currentColor; color: inherit; height: 52px; font-size: 17px; }
+.dv-close { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+.dv-close h3 { margin: 0; font-size: 22px; }
+.dv-steps { list-style: none; padding: 0; margin: 4px 0 6px; display: flex; flex-direction: column; gap: 10px; }
+.dv-steps li { display: flex; gap: 12px; align-items: center; font-size: 16px; }
+.dv-steps .no { width: 30px; height: 30px; border-radius: 50%; background: #F6F1E9; display: grid; place-items: center; font-weight: 700; flex: none; }
+.dv-steps .done .no { background: #E6F4EC; color: #17603A; }
+.btn.dv-big { height: 76px; font-size: 24px; border-radius: 16px; }
+.dv-foot { display: flex; justify-content: space-between; align-items: center; font-size: 15px; color: var(--muted); gap: 10px; }
+.dv-foot a { font-weight: 600; }
+@media (max-width: 1100px) { .dv-body { grid-template-columns: 1fr; } .dv-right { position: static; } .dv-br { grid-template-columns: 50px 50px minmax(0,1fr) 90px 70px 90px 80px; } }
+/* 17/12/2026 Sun: บิลเกิน 10 รายการ → เลื่อนขึ้นลงในกล่อง (สูงประมาณ 10 แถว) */
+.dv-list.scroll { max-height: 650px; max-height: min(650px, max(300px, calc(100dvh - 470px))); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #C9B9A3 transparent; }
+.dv-list.scroll::-webkit-scrollbar { width: 10px; } .dv-list.scroll::-webkit-scrollbar-thumb { background: #C9B9A3; border-radius: 10px; border: 2px solid #fff; }
