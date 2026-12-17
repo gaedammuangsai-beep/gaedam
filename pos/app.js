@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261216c';
+  var APP_VERSION = '20261216d';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -190,6 +190,12 @@
     S.pack.menus.forEach(function (m) { S.menuById[m.id] = m; });
     S.pack.topping_groups.forEach(function (g) { S.groupById[g.id] = g; });
     S.pack.categories.forEach(function (c) { S.catById[c.id] = c; });
+  }
+  /** กลุ่มท็อปปิ้งของเมนู (หลายกลุ่มได้ 16/12/2026) — ชุดข้อมูลเก่ามีแค่ topping_group_id */
+  function menuGroups(m) {
+    if (!m) return [];
+    var ids = m.topping_group_ids || (m.topping_group_id ? [m.topping_group_id] : []);
+    return ids.map(function (id) { return S.groupById[id]; }).filter(function (g) { return g && g.toppings.length; });
   }
   function saveCart() { kvSet('cart', { event_id: S.eventId, cart: S.cart, disc: S.disc }); }
 
@@ -575,10 +581,10 @@
       .sort(function (a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name, 'th'); })
       .map(function (m) {
         var pic = !withImg ? '' : '<span class="mimg">' + (m.image ? fitImg(m.image) : '<span class="ph">' + esc(Array.from(m.name)[0] || '') + '</span>') + '</span>';
-        return '<button class="mcard' + (withImg ? ' has-img' : '') + '" data-act="add" data-id="' + m.id + '">' + pic + '<span class="mbody"><span class="n">' + esc(m.name) + '</span><span class="p"><b>฿' + money(m.price) + '</b><span>' + (m.topping_group_id ? 'มีท็อปปิ้ง' : '') + '</span></span></span></button>';
+        return '<button class="mcard' + (withImg ? ' has-img' : '') + '" data-act="add" data-id="' + m.id + '">' + pic + '<span class="mbody"><span class="n">' + esc(m.name) + '</span><span class="p"><b>฿' + money(m.price) + '</b><span>' + (menuGroups(m).length ? 'มีท็อปปิ้ง' : '') + '</span></span></span></button>';
       }).join('');
     var lines = S.cart.map(function (l, i) {
-      var m = S.menuById[l.menu_id], hasTop = m && m.topping_group_id;
+      var m = S.menuById[l.menu_id], hasTop = menuGroups(m).length > 0;
       return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">฿' + money(l.unit_price) +
         (l.toppings.length ? ' + ' + esc(l.toppings.map(function (x) { return x.name + ' ' + money(x.price); }).join(', ')) : '') + '</div>' +
         '<div class="lacts">' + (hasTop ? '<a href="#" data-act="editTop" data-i="' + i + '" class="small b">' + (l.toppings.length ? 'แก้ท็อปปิ้ง' : '+ ท็อปปิ้ง') + '</a>' : '') +
@@ -605,22 +611,26 @@
 
   function addMenu(id) {
     var m = S.menuById[id]; if (!m) return;
-    if (m.topping_group_id) { toppingPopup(id, {}, 1, -1); return; }
+    if (menuGroups(m).length) { toppingPopup(id, {}, 1, -1); return; }
     addLine(m, [], 1);
   }
   /** เลือกท็อปปิ้ง (SweetAlert2) — editIdx >= 0 = แก้รายการเดิมในบิล */
   function toppingPopup(menuId, sel, qty, editIdx) {
-    var m = S.menuById[menuId], g = S.groupById[m.topping_group_id] || { toppings: [], name: '' };
+    var m = S.menuById[menuId], gs = menuGroups(m), all = [];
+    gs.forEach(function (g) { all = all.concat(g.toppings); });
     var st = { sel: Object.assign({}, sel), qty: qty };
-    function total() { var add = 0; g.toppings.forEach(function (t) { if (st.sel[t.id]) add += t.price; }); return { add: add, sum: r2((m.price + add) * st.qty) }; }
+    function total() { var add = 0; all.forEach(function (t) { if (st.sel[t.id]) add += t.price; }); return { add: add, sum: r2((m.price + add) * st.qty) }; }
+    function optBtn(t) {
+      return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : '') + '" data-tp="sel" data-id="' + t.id + '">' +
+        (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="grow">' + esc(t.name) + '</span><b>+฿' + money(t.price) + '</b></button>';
+    }
     function draw() {
       var tt = total(), box = document.getElementById('tp-body');
       if (!box) return;
-      box.innerHTML = '<div class="tp-sub">ราคา ฿' + money(m.price) + ' · ' + esc(g.name || '') + ' (เลือกได้หลายอย่าง)</div>' +
-        '<div class="opts">' + g.toppings.map(function (t) {
-          return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : '') + '" data-tp="sel" data-id="' + t.id + '">' +
-            (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="grow">' + esc(t.name) + '</span><b>+฿' + money(t.price) + '</b></button>';
-        }).join('') + '</div>' +
+      box.innerHTML = '<div class="tp-sub">ราคา ฿' + money(m.price) + (gs.length === 1 ? ' · ' + esc(gs[0].name) : '') + ' (เลือกได้หลายอย่าง)</div>' +
+        gs.map(function (g) {
+          return (gs.length > 1 ? '<div class="tp-gh">' + esc(g.name) + '</div>' : '') + '<div class="opts">' + g.toppings.map(optBtn).join('') + '</div>';
+        }).join('') +
         '<div class="tp-qty"><span class="b">จำนวน</span><div class="qty"><button type="button" data-tp="qty" data-d="-1" aria-label="ลด">−</button><span>' + st.qty +
         '</span><button type="button" data-tp="qty" data-d="1" aria-label="เพิ่ม">+</button></div></div>' +
         '<div class="note ok">(' + money(m.price) + ' + ท็อปปิ้ง ' + money(tt.add) + ') × ' + st.qty + ' = ฿' + money(tt.sum) + '</div>';
@@ -640,7 +650,7 @@
       }
     }).then(function (r) {
       if (!r.isConfirmed) return;
-      var tops = g.toppings.filter(function (t) { return st.sel[t.id]; }).map(function (t) { return { id: t.id, name: t.name, price: t.price }; });
+      var tops = all.filter(function (t) { return st.sel[t.id]; }).map(function (t) { return { id: t.id, name: t.name, price: t.price }; });
       var keepNote = '';
       if (editIdx >= 0) { keepNote = (S.cart[editIdx] || {}).note || ''; S.cart.splice(editIdx, 1); }
       addLine(m, tops, st.qty, keepNote, editIdx);
