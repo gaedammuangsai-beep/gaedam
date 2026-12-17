@@ -261,6 +261,7 @@ tr.void td { color: var(--muted); text-decoration: line-through; }
 .opt.on { background: var(--teal-bg); border: 2px solid var(--teal); }
 .opt.on b { color: var(--teal); }
 .gd-swal .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gd-swal .tp-gh { margin: 14px 0 -4px; font-weight: 700; color: var(--teal-ink); font-size: 17px; border-left: 4px solid var(--gold-d); padding-left: 8px; }
 .gd-swal .swal2-title { color: var(--teal-ink); }
 .gd-swal .note.ok { background: var(--gold-bg); color: var(--gold-d); font-weight: 700; font-size: 16px; text-align: center; }
 .chgbox .v { color: #FFE7A3; }
