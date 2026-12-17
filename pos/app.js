@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261216d';
+  var APP_VERSION = '20261217a';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -320,6 +320,7 @@
   function countPending() {
     return Promise.all([getAll('bills'), getAll('voids')]).then(function (r) {
       S.pending = r[0].filter(function (b) { return !b.synced; }).length + r[1].filter(function (v) { return !v.synced; }).length;
+      S.rejected = r[0].filter(function (b) { return !b.synced && b.sync_error; }).length;   // บิลที่ ERP ไม่รับ (17/12/2026) — แสดงแดงที่แถบบน
       return S.pending;
     });
   }
@@ -369,6 +370,8 @@
             + (attention.length ? ' · ERP แจ้ง: ' + attention[0].message : '');
           kvSet('lastSync', { at: S.lastSync, msg: S.lastSyncMsg });
           if (manual) toast(S.lastSyncMsg, errs.length > 0);
+          else if (errs.length && errs.length !== S.lastErrN) toast('ERP ไม่รับ ' + errs.length + ' บิล: ' + errs[0].error + ' — แจ้งเจ้าของร้าน', true);
+          S.lastErrN = errs.length;
         } else if (manual) { toast(S.lastSyncMsg, true); }
         return null;
       });
@@ -443,6 +446,8 @@
 
   function statusPill() {
     if (S.syncing) return '<span class="pill blue">กำลังส่งข้อมูล…</span>';
+    // บิลที่ ERP ไม่รับ ส่งซ้ำกี่ครั้งก็ไม่ผ่าน — ต้องให้เจ้าของร้านดู (เดิมขึ้นแค่ "รอส่ง" เหมือนรอเน็ต)
+    if (S.rejected) return '<span class="pill red">⚠ ERP ไม่รับ ' + S.rejected + ' บิล' + (S.pending > S.rejected ? ' · รอส่ง ' + (S.pending - S.rejected) : '') + ' — ดูที่ ยอด/ส่งข้อมูล</span>';
     var p = S.pending ? ' · รอส่ง ' + S.pending + ' บิล' : '';
     if (S.online === false) return '<span class="pill warn">' + ICON.off + ' ออฟไลน์' + p + '</span>';
     if (S.needPin || !S.token) return '<span class="pill warn">ต้องใส่ PIN เพื่อส่งข้อมูล' + p + '</span>';
@@ -857,6 +862,48 @@
     }).catch(function (e) { S.busy = false; toast('บันทึกบิลไม่สำเร็จ: ' + e.message, true); });
   }
 
+  // ---------- ปิดยอดวัน (17/12/2026): ส่งให้ครบ → ถาม ERP ว่าได้รับยอดวันนั้นเท่าไร → เทียบกับในเครื่อง
+  // ใช้ก่อนนับเงิน/กดยืนยันใบที่ ERP — กันยืนยันใบก่อนบิลมาครบ (บิลที่มาทีหลังจะติด "ต้องจัดการ")
+  function closeDay() {
+    if (!S.token) { toast('ต้องใส่ PIN ก่อน จึงเทียบยอดกับ ERP ได้', true); return; }
+    if (S.syncing) { toast('กำลังส่งข้อมูลอยู่ รอสักครู่แล้วกดอีกครั้ง', true); return; }
+    var date = S.dayDate || today(), evId = S.eventId;
+    toast('กำลังส่งข้อมูลและเทียบยอดกับ ERP…');
+    sync(false).then(function () { return Promise.all([getAll('bills'), getAll('voids')]); }).then(function (r) {
+      var mine = r[0].filter(function (b) { return b.event_id === evId && b.sale_date === date; });
+      var ids = {}; mine.forEach(function (b) { ids[b.uuid] = 1; });
+      var paid = mine.filter(function (b) { return b.status !== 'VOID'; });
+      var loc = { bills: paid.length, voids: mine.length - paid.length, total: r2(paid.reduce(function (s, b) { return s + b.total; }, 0)) };
+      var unsent = mine.filter(function (b) { return !b.synced; }).length + r[1].filter(function (v) { return !v.synced && ids[v.bill_uuid]; }).length;
+      var rej = mine.filter(function (b) { return !b.synced && b.sync_error; });
+      var byCh = {}; paid.forEach(function (b) { var k = b.payment_channel_id; byCh[k] = byCh[k] || { name: b.channel_name, amt: 0, n: 0 }; byCh[k].amt += b.total; byCh[k].n++; });
+      var head = '<div class="cd-sum"><div>ในเครื่องนี้: <b>' + loc.bills + ' บิล · ฿' + money(loc.total) + '</b>' + (loc.voids ? ' (ยกเลิก ' + loc.voids + ')' : '') + '</div>';
+      if (unsent) {
+        return SW.fire({ icon: 'warning', title: 'ยังส่งเข้า ERP ไม่ครบ', confirmButtonText: 'รับทราบ',
+          html: head + '</div><div class="note' + (rej.length ? ' bad' : '') + '" style="text-align:left;margin-top:10px">ยังไม่ได้ส่ง ' + unsent + ' รายการ' +
+            (rej.length ? ' · ERP ไม่รับ ' + rej.length + ' บิล: ' + esc(rej[0].sync_error) + ' — แจ้งเจ้าของร้าน' : ' · ' + esc(S.lastSyncMsg || 'เช็กเน็ต / เครื่อง ERP เปิดอยู่ไหม')) +
+            '<br><b>อย่าเพิ่งกดยืนยันใบยอดขายใน ERP</b> — ส่งให้ครบก่อน (ไม่มีเน็ต: Export ไฟล์ทั้งงาน แล้วนำเข้าที่ ERP)</div>' });
+      }
+      return api('GET', '/day?event_id=' + evId + '&date=' + date).then(function (res) {
+        if (!res.ok) return SW.fire({ icon: 'error', title: 'เทียบยอดกับ ERP ไม่ได้', html: esc(res.error || 'เชื่อม ERP ไม่ได้') + '<br>บิลส่งครบแล้ว ลองกดอีกครั้งเมื่อเน็ตดีขึ้น', confirmButtonText: 'ตกลง' });
+        var e = res.data, same = e.bills === loc.bills && Math.abs(e.total - loc.total) < 0.01;
+        var erpCh = {}; (e.payments || []).forEach(function (p) { erpCh[p.payment_channel_id] = p; });
+        var rows = Object.keys(byCh).map(function (k) {
+          var x = erpCh[k] || { amount: 0, n: 0 }, ok = Math.abs(x.amount - byCh[k].amt) < 0.01;
+          return '<tr><td>' + esc(byCh[k].name) + '</td><td class="n">' + money(byCh[k].amt) + '</td><td class="n' + (ok ? '' : ' bad') + '">' + money(x.amount) + '</td></tr>';
+        }).join('');
+        var sh = e.sheet, sheetTxt = !sh ? 'ยังไม่มีใบยอดขายของวันนี้'
+          : sh.status === 'ATTENTION' ? '<span class="bad">⚠ ต้องจัดการ: ' + esc(sh.message) + '</span>'
+          : sh.document_number ? 'ใบ ' + esc(sh.document_number) + (sh.document_status === 'CONFIRMED' ? ' · ยืนยันแล้ว' : ' · รอเจ้าของร้านตรวจ/ยืนยันที่ ERP') : esc(sh.message);
+        return SW.fire({ icon: same ? 'success' : 'warning', title: same ? 'ยอดตรงกับ ERP แล้ว' : 'ยอดไม่ตรงกับ ERP', width: 620, confirmButtonText: 'ตกลง',
+          html: head + '<div>ERP ได้รับ: <b>' + e.bills + ' บิล · ฿' + money(e.total) + '</b>' + (e.voids ? ' (ยกเลิก ' + e.voids + ')' : '') + '</div></div>' +
+            '<table class="t cd-t"><thead><tr><th>ช่องทาง</th><th class="n">ในเครื่อง</th><th class="n">ERP</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+            '<div class="note" style="text-align:left;margin-top:10px">' + sheetTxt + '</div>' +
+            (same ? '' : '<div class="note bad" style="text-align:left;margin-top:8px">ถ้าใช้ POS หลายเครื่องหรือเคยนำเข้าไฟล์ ยอด ERP จะมากกว่าเครื่องนี้ได้ · ถ้า ERP น้อยกว่า: กด "ส่งข้อมูลตอนนี้" แล้วเทียบอีกครั้ง หรือ Export ไฟล์ให้เจ้าของร้าน</div>') });
+      });
+    }).catch(function (e) { toast('ปิดยอดไม่สำเร็จ: ' + e.message, true); });
+  }
+
   // ---------- ยอดวันนี้ / ส่งข้อมูล
   function loadDay() {
     return getAll('bills').then(function (all) {
@@ -884,7 +931,7 @@
         (b.sync_error ? '<div style="color:var(--red)">' + esc(b.sync_error) + '</div>' : '') + (v ? '<div>ยกเลิก: ' + esc(b.void_reason || '') + '</div>' : '') + '</td>' +
         '<td>' + (v ? '' : '<button class="btn danger" style="height:38px" data-act="void" data-u="' + b.uuid + '">ยกเลิก</button>') + '</td></tr>';
     }).join('');
-    var errNote = (S.errBills || []).length ? '<div class="note">มี ' + S.errBills.length + ' บิลที่ ERP ไม่รับ: ' + esc(S.errBills[0].sync_error) + ' — แจ้งเจ้าของร้าน (บิลยังอยู่ในเครื่อง)</div>' : '';
+    var errNote = (S.errBills || []).length ? '<div class="note bad">มี ' + S.errBills.length + ' บิลที่ ERP ไม่รับ: ' + esc(S.errBills[0].sync_error) + ' — แจ้งเจ้าของร้าน (บิลยังอยู่ในเครื่อง)</div>' : '';
     return topBar('ยอดวันที่ ' + thDate(S.dayDate), S.pack.event.name + ' · ' + S.pack.event.code, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>') +
       '<div class="page">' + updateBanner() + '<div class="row wrap"><button class="btn" data-act="dayShift" data-d="-1">‹ วันก่อน</button><button class="btn" data-act="dayShift" data-d="0">วันนี้</button><button class="btn" data-act="dayShift" data-d="1">วันถัดไป ›</button></div>' +
       '<div class="stat"><div class="card"><div class="muted">ยอดขายสุทธิ</div><div>฿' + money(sum) + '</div></div><div class="card"><div class="muted">บิล (ยกเลิก ' + (bills.length - paid.length) + ')</div><div>' + paid.length + '</div></div>' +
@@ -892,6 +939,7 @@
       '<div class="cols"><div class="card"><div class="b" style="margin-bottom:6px">ตามหมวดสินค้า (ก่อนลด)</div><table class="t">' + (catRows || '<tr><td class="muted">ยังไม่มียอด</td></tr>') + '</table>' +
       '<div class="b" style="margin:10px 0 6px">ตามช่องทางชำระ</div><table class="t">' + (chRows || '<tr><td class="muted">—</td></tr>') + '</table></div>' +
       '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="b" style="font-size:18px">ส่งข้อมูลเข้า ERP</div>' +
+      '<button class="btn pri xl" data-act="closeDay">ปิดยอดวันที่ ' + esc(thDate(S.dayDate)) + ' · ส่งครบ + เทียบยอดกับ ERP</button>' +
       '<div class="row"><span class="grow muted">รอส่ง</span><b>' + S.pending + ' รายการ</b></div><div class="row"><span class="grow muted">ส่งล่าสุด</span><b>' + esc(S.lastSync ? thDate(S.lastSync) + ' ' + hhmm(S.lastSync) : '—') + '</b></div>' +
       (S.lastSyncMsg ? '<div class="small muted">' + esc(S.lastSyncMsg) + '</div>' : '') + errNote +
       (S.token ? '<button class="btn pri lg" data-act="syncNow"' + (S.syncing ? ' disabled' : '') + '>' + (S.syncing ? 'กำลังส่ง…' : 'ส่งข้อมูลตอนนี้') + '</button>'
@@ -908,7 +956,7 @@
 
   // ================================================================== การกด
   // กันกดซ้ำรัวๆ (10/12/2026): ปุ่มเดิมกดซ้ำเร็วเกินไปจะไม่ทำงาน — ปุ่มงานหนัก (จ่ายเงิน/ส่งข้อมูล/เปลี่ยนหน้า) เว้น 0.8 วิ
-  var SLOW = { note: 1, payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
+  var SLOW = { closeDay: 1, note: 1, payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
   var FAST = { cashKey: 1, pin: 1, cashAdd: 1 };   // ตัวเลข/แบงก์ ตั้งใจกดซ้ำได้ (แต่กันเด้งซ้ำจากนิ้วเดียว)
   var lastTap = { k: '', t: 0 };
   document.addEventListener('click', function (ev) {
@@ -1007,6 +1055,7 @@
       case 'nextBill': go('sell'); afterRenderSell(); return;
       case 'syncNow': sync(true).then(render); render(); return;
       case 'export': exportFile(); return;
+      case 'closeDay': closeDay(); return;
       case 'dayShift': S.dayDate = +d.d === 0 ? today() : addDays(S.dayDate, +d.d); loadDay().then(render); return;
       case 'void':
         var vb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (vb) voidPopup(vb); return;
