@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261217d';
+  var APP_VERSION = '20261222a';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -181,7 +181,9 @@
     events: [], eventId: 0, pack: null, cat: 'ALL',
     cart: [], disc: null, pending: 0, syncing: false, lastSync: '', lastSyncMsg: '', attn: {},
     pay: null, done: null, pin: '', pinMsg: '', busy: false, sheet: null, dayDate: '', dayBills: [],
-    menuById: {}, groupById: {}, catById: {}
+    menuById: {}, groupById: {}, catById: {},
+    pr: { on: 0, w: 80, r: 1, k: 1, join: 0 },   // ตั้งค่าเครื่องพิมพ์ของเครื่องนี้ · join 1 = พิมพ์ต่อกันเป็นใบยาวใบเดียว (ฉีกเอง)
+    prStat: {}, prWait: null, prNext: null, prHint: false, prRet: null, doneFrom: ''
   };
 
   function indexPack() {
@@ -488,6 +490,7 @@
     else if (v === 'done') h = viewDone();
     else if (v === 'day') h = viewDay();
     else if (v === 'guide') h = viewGuide();
+    else if (v === 'moved' || v === 'prret') h = viewPrNote();
     else if (v === 'fatal') h = '<div class="page"><h2>เปิด POS ไม่ได้</h2><div class="note">' + esc(S.fatal) + '</div></div>';
     if (v === 'login' || v === 'events' || v === 'open' || v === 'day' || v === 'guide') h += footBar();
     app.innerHTML = '<div class="screen">' + h + '</div>';
@@ -858,14 +861,210 @@
       '<button class="btn pri xl" style="min-width:360px;margin-top:16px" data-act="payOk">ได้รับเงินแล้ว · ยืนยัน</button></div>';
   }
   function viewDone() {
-    var b = S.done;
-    return '<div class="done"><div style="font-size:22px;color:var(--teal);font-weight:600">ชำระแล้ว ฿' + money(b.total) + ' · ' + esc(b.channel_name) +
+    var b = S.done, pr = prKinds().length > 0, back = S.doneFrom === 'day';
+    var h = '<div class="done"><div style="font-size:22px;color:var(--teal);font-weight:600">ชำระแล้ว ฿' + money(b.total) + ' · ' + esc(b.channel_name) +
       (b.change ? ' · ทอน ฿' + money(b.change) : '') + '</div><div class="muted" style="font-size:28px">หมายเลขคิวของคุณ</div><div class="qnum">' + b.queue_no + '</div>' +
       (b.discounts.length ? discNotes(b.discounts) : '') +
       (b.items.some(function (i) { return i.note; }) ? '<div class="done-notes"><div class="b">หมายเหตุในบิลนี้</div>' + b.items.filter(function (i) { return i.note; }).map(function (i) {
         return '<div><b>' + esc(i.name) + ' ×' + i.qty + '</b> <span class="dnote">📝 ' + esc(i.note) + '</span></div>'; }).join('') + '</div>' : '') +
       '<div class="muted" style="font-size:18px">กรุณารอเรียกคิว · ขอบคุณค่ะ</div>' +
-      '<button class="btn pri xl" style="min-width:320px;margin-top:18px" data-act="nextBill">บิลถัดไป</button></div>';
+      (pr ? '' : '<button class="btn pri xl" style="min-width:320px;margin-top:18px" data-act="nextBill">บิลถัดไป</button>') + '</div>';
+    if (!pr) return h;
+    return '<div class="done-pr">' + h + '<aside>' + prPanel(b) + (back ? '<button class="btn xl" data-act="prBack">กลับไปหน้ายอดขาย</button>' : '<button class="btn xl" data-act="nextBill">บิลถัดไป</button>') + '</aside></div>';
+  }
+  // ================================================================== พิมพ์ใบเสร็จ + ใบครัว (22/12/2026)
+  // Safari บน iPad ต่อบลูทูธเองไม่ได้ → ส่งใบ (HTML) ให้แอป Star PassPRNT ผ่าน starpassprnt:// แล้วแอปเปิดหน้านี้กลับมาพร้อม ?passprnt_code=
+  // ตั้งค่าต่อเครื่อง: kv 'printer' (ปิดไว้จนกว่าจะเปิดเอง) · งานที่กำลังพิมพ์: kv 'prjob' · สถานะพิมพ์: kv 'pr:วันที่' = { uuid: { r, k } }
+  // สถานะไม่เก็บในตัวบิล เพราะ billPayload ส่งทุกฟิลด์ของบิลเข้า ERP และ sync() เขียนบิลทับ
+  var PR_NAME = { r: 'ใบเสร็จ', k: 'ใบครัว' };
+  function prKinds() { return S.pr.on ? ['r', 'k'].filter(function (k) { return S.pr[k]; }) : []; }
+  function prNames(ks) { return ks.map(function (k) { return PR_NAME[k]; }).join(' + '); }
+  function prStat(b, k) { return ((S.prStat[b.sale_date] || {})[b.uuid] || {})[k] || null; }
+  function prDone(b, k) { var x = prStat(b, k); return !!x && x.s !== 'err'; }
+  function prMiss(b) { return prKinds().filter(function (k) { return !prDone(b, k); }); }
+  function prLoad(date) { return kvGet('pr:' + date).then(function (v) { S.prStat[date] = v || {}; }); }
+  /** บันทึกสถานะใน transaction เดียว · 'sent' ที่มาช้ากว่าไม่ทับผลจริงของงานเดียวกัน */
+  function prMark(job, kinds, s, msg) {
+    if (job.test) return Promise.resolve();
+    var key = 'pr:' + job.date;
+    return tx('kv', 'readwrite', function (st) {
+      var g = st.get(key);
+      g.onsuccess = function () {
+        var all = (g.result && g.result.v) || {}, x = all[job.uuid] = all[job.uuid] || {};
+        kinds.forEach(function (k) {
+          if (s === 'sent' && x[k] && x[k].job === job.id && x[k].s !== 'sent') return;
+          x[k] = { s: s, at: nowStr(), job: job.id, msg: msg || '' };
+        });
+        st.put({ k: key, v: all });
+      };
+    }).then(function () { return prLoad(job.date); });
+  }
+  function billNo(b) {
+    var d = b.sale_date;
+    return S.pack.event.code + '-' + d.slice(8, 10) + d.slice(5, 7) + d.slice(2, 4) + '-' + (b.queue_no < 100 ? ('00' + b.queue_no).slice(-3) : b.queue_no);
+  }
+  /** ใบเดียว (r = ใบเสร็จ, k = ใบครัว) — ใช้ style ในตัวทั้งหมด เพราะไปแสดงในแอปอื่น · w = ความกว้างกระดาษเป็นจุด */
+  function slip(kind, b, copy) {
+    var wide = S.pr.w === 80, w = wide ? 576 : 384, f = w / (wide ? 440 : 330);
+    function u(n) { return Math.round(n * f) + 'px'; }
+    function fs(n, more) { return 'font-size:' + u(n) + ';' + (more || ''); }
+    function row(a, c, st) { return '<div style="display:flex;justify-content:space-between;' + (st || '') + '"><span style="padding-right:' + u(12) + '">' + esc(a) + '</span><span style="white-space:nowrap">' + esc(c) + '</span></div>'; }
+    var hr = '<div style="border-top:' + u(2) + ' dashed #000;margin:' + u(12) + ' 0"></div>';
+    var n = wide ? 18 : 16, shop = S.pack.receipt || {}, pcs = b.items.reduce(function (t, i) { return t + i.qty; }, 0), h;
+    if (kind === 'k') {
+      n = wide ? 20 : 18;
+      h = '<div style="display:flex;justify-content:space-between;align-items:center;background:#000;color:#fff;border-radius:' + u(10) + ';padding:' + u(8) + ' ' + u(16) + '">' +
+          '<span style="' + fs(n + 4, 'font-weight:700') + '">ใบครัว' + (copy ? '<br>(พิมพ์ซ้ำ)' : '') + '</span><span style="' + fs(wide ? 96 : 84, 'font-weight:700;line-height:1.1') + '">' + b.queue_no + '</span></div>' +
+        row('สั่งเวลา ' + hhmm(b.sold_at), b.items.length + ' รายการ · ' + pcs + ' ชิ้น', fs(n - 4, 'font-weight:600;margin-top:' + u(10))) +
+        b.items.map(function (i) {
+          return hr + '<div style="display:flex"><div style="' + fs(n + 14, 'font-weight:700;line-height:1.25;flex:none;min-width:' + u(wide ? 58 : 50)) + '">' + i.qty + '×</div><div style="flex:1;min-width:0">' +
+            '<div style="' + fs(n + 8, 'font-weight:700;line-height:1.35') + '">' + esc(i.name) + '</div>' +
+            i.toppings.map(function (t) { return '<div style="display:flex;align-items:center;' + fs(n + 2, 'font-weight:600;margin-top:' + u(4)) + '"><span style="flex:none;box-sizing:border-box;width:' + u(18) + ';height:' + u(18) + ';border:' + u(2) + ' solid #000;margin-right:' + u(10) + '"></span><span>' + esc(t.name) + '</span></div>'; }).join('') +
+            (i.note ? '<div style="background:#000;color:#fff;border-radius:' + u(6) + ';padding:' + u(4) + ' ' + u(12) + ';margin-top:' + u(8) + ';' + fs(n, 'font-weight:700') + '">หมายเหตุ: ' + esc(i.note) + '</div>' : '') + '</div></div>';
+        }).join('') + hr + '<div style="text-align:center;' + fs(n - 4) + '">' + esc(S.pack.event.name) + ' · ' + esc(thDate(b.sale_date)) + '</div>';
+    } else {
+      h = '<div style="text-align:center"><div style="' + fs(n + 8, 'font-weight:700') + '">' + esc(shop.shop || 'แกะดำ') + '</div>' +
+          (shop.address ? '<div style="' + fs(n - 3) + '">' + esc(shop.address).replace(/\r?\n/g, '<br>') + '</div>' : '') +
+          (shop.tax_id ? '<div style="' + fs(n - 3) + '">เลขประจำตัวผู้เสียภาษี ' + esc(shop.tax_id) + '</div>' : '') +
+          '<div style="' + fs(n - 3) + '">' + esc(S.pack.event.name) + ' · ' + esc(S.pack.event.code) + '</div></div>' +
+        '<div style="text-align:center;border:' + u(3) + ' solid #000;border-radius:' + u(10) + ';padding:' + u(6) + ' 0;margin:' + u(12) + ' 0"><div style="' + fs(n + 2, 'font-weight:600') + '">หมายเลขคิว</div><div style="' + fs(wide ? 110 : 92, 'font-weight:700;line-height:1.1') + '">' + b.queue_no + '</div></div>' +
+        '<div style="text-align:center;margin-bottom:' + u(8) + ';' + fs(n + 4, 'font-weight:700') + '">ใบเสร็จรับเงิน' + (copy ? ' (สำเนา)' : '') + '</div>' +
+        '<div style="' + fs(n - 2) + '">' + row('เลขที่', billNo(b)) + row('วันที่', thDate(b.sale_date) + ' ' + hhmm(b.sold_at)) + '</div>' + hr +
+        b.items.map(function (i, x) {
+          return '<div style="' + fs(n, x ? 'margin-top:' + u(12) : '') + '">' + row(i.qty + ' × ' + i.name, money(i.line_total), 'font-weight:700') +
+            i.toppings.map(function (t) { return row('+ ' + t.name, money(t.price) + (i.qty > 1 ? ' × ' + i.qty : ''), 'padding-left:' + u(26) + ';padding-right:' + u(44) + ';' + fs(n - 2)); }).join('') +
+            (i.note ? '<div style="padding-left:' + u(26) + ';' + fs(n - 2) + '">หมายเหตุ: ' + esc(i.note) + '</div>' : '') + '</div>';
+        }).join('') + hr +
+        '<div style="' + fs(n) + '">' + row('รวม ' + b.items.length + ' รายการ (' + pcs + ' ชิ้น)', money(b.subtotal)) +
+          b.discounts.map(function (d) { return row(d.label, '−' + money(d.amount)); }).join('') + '</div>' +
+        row('ยอดรวม', '฿' + money(b.total), fs(n + 14, 'font-weight:700;margin:' + u(6) + ' 0')) +
+        '<div style="' + fs(n) + '">' + (b.payment_kind === 'CASH' && b.cash_received != null ? row('เงินสด', money(b.cash_received)) + row('เงินทอน', money(b.change || 0)) : row('ชำระโดย', b.channel_name)) + '</div>' + hr +
+        '<div style="text-align:center;' + fs(n - 2) + '">' + esc(shop.footer || 'กรุณารอเรียกคิว · ขอบคุณค่ะ').replace(/\r?\n/g, '<br>') + '</div>';
+    }
+    return '<div style="box-sizing:border-box;width:' + w + 'px;padding:' + u(12) + ' ' + u(wide ? 14 : 8) + ' ' + u(20) + ';background:#fff;color:#000;line-height:1.45;text-align:left;font-family:\'Noto Sans Thai\',Thonburi,\'Sukhumvit Set\',sans-serif;overflow-wrap:anywhere">' + h + '</div>';
+  }
+  function prEnc(s) { return encodeURIComponent(s).replace(/[!'()*]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
+  function prUrl(kinds, b, copies) {
+    var w = S.pr.w === 80 ? 576 : 384;
+    var cutLine = '<div style="border-top:4px dashed #000;margin:36px 0"></div>';
+    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=' + w + '"><meta name="format-detection" content="telephone=no"><style>body{margin:0;background:#fff}</style></head><body>' +
+      kinds.map(function (k) { return slip(k, b, copies[k]); }).join(cutLine) + '</body></html>';
+    return 'starpassprnt://v1/print/nopreview?back=' + prEnc(location.origin + location.pathname) + '&size=' + w + '&cut=partial&popup=enable&html=' + prEnc(html);
+  }
+  function prSample() {
+    return { uuid: 'test', sale_date: today(), sold_at: nowStr(), queue_no: 15, subtotal: 303, total: 290, payment_kind: 'CASH', cash_received: 500, change: 210, channel_name: 'เงินสด',
+      discounts: [{ label: 'ส่วนลดท้ายบิล', amount: 13 }], items: [
+        { name: 'มินิโทสต์ (ทดลองพิมพ์)', qty: 1, line_total: 79, note: '', toppings: [{ name: 'เผือก', price: 10 }, { name: 'มะพร้าวอ่อน', price: 10 }] },
+        { name: 'บ้าบิ่นมะพร้าว', qty: 2, line_total: 110, note: '', toppings: [{ name: 'ฝอยทอง', price: 15 }] },
+        { name: 'ไอศครีมโทสต์', qty: 1, line_total: 114, note: 'แยกน้ำราด', toppings: [{ name: 'วิปครีม', price: 15 }, { name: 'ไข่มุก', price: 10 }] }] };
+  }
+  /** เริ่มพิมพ์ — ต้องเรียกจากการกดปุ่มโดยตรง (Safari ไม่ให้เปิดแอปอื่นเองถ้าไม่ได้กด) */
+  function prStart(kinds, b, test) {
+    if (!kinds.length) return;
+    var copies = {};
+    kinds.forEach(function (k) { copies[k] = !test && prDone(b, k); });
+    prSend({ id: Date.now(), uuid: b.uuid, date: b.sale_date, test: !!test, from: S.doneFrom || '', copies: copies, i: 0,
+      parts: S.pr.join ? [kinds] : kinds.map(function (k) { return [k]; }) }, b);
+  }
+  function prSend(job, b) {
+    S.prNext = null; S.prHint = false; S.prWait = job; S.prAt = Date.now();
+    kvSet('prjob', job);
+    clearTimeout(S.prTimer);
+    S.prTimer = setTimeout(function () {   // แอปพิมพ์ไม่เปิดขึ้นมา (ยังไม่ได้ลง / กดยกเลิก)
+      if (S.prWait !== job) return;
+      S.prHint = true;
+      if (S.view === 'done') render(); else toast('ถ้าแอป PassPRNT ไม่เปิดขึ้นมา ให้ลงแอปจาก App Store ก่อน', true);
+    }, 5000);
+    location.href = prUrl(job.parts[job.i], b, job.copies);
+  }
+  document.addEventListener('visibilitychange', function () {
+    var job = S.prWait;
+    if (document.visibilityState !== 'hidden' || !job) return;
+    S.prWait = null; clearTimeout(S.prTimer);
+    if (Date.now() - S.prAt > 60000) return;   // พับจอเองทีหลัง ไม่ใช่การเปิดแอปพิมพ์
+    // เปิดจากไอคอนหน้าจอ ผลพิมพ์อาจกลับไปเปิดใน Safari แทน → หน้านี้รู้แค่ "ส่งไปพิมพ์แล้ว" และให้กดใบถัดไปเอง
+    if (job.i + 1 < job.parts.length) S.prNext = { id: job.id, uuid: job.uuid, date: job.date, test: job.test, from: job.from, copies: job.copies, parts: job.parts, i: job.i + 1 };
+    prMark(job, job.parts[job.i], 'sent').then(function () { if (S.view === 'done') render(); });
+  });
+  function prErr(code, msg) {
+    var t = { 4: 'ต่อปริ้นเตอร์ไม่ได้ ดูว่าเปิดเครื่องและบลูทูธอยู่', 5: 'ปริ้นเตอร์ไม่พร้อม ดูว่าเปิดอยู่ ฝาปิดสนิท และมีกระดาษ', 6: 'ปริ้นเตอร์ไม่ตอบ ลองพิมพ์อีกครั้ง', 7: 'ปริ้นเตอร์หยุดกลางคัน ดูกระดาษแล้วพิมพ์อีกครั้ง',
+      3: 'ใบยาวเกิน 1 เมตร ให้พิมพ์แยกใบ', 15: 'ยังไม่ได้เลือกปริ้นเตอร์ในแอป PassPRNT', 1000: 'ยังไม่ได้อนุญาตบลูทูธให้แอป PassPRNT' };
+    return t[code] || 'พิมพ์ไม่สำเร็จ (' + code + (msg ? ' ' + msg : '') + ')';
+  }
+  /** อ่านผลจาก PassPRNT ใน URL แล้วล้างออก (กันอ่านซ้ำตอนโหลดหน้าใหม่) */
+  function prReturn() {
+    var m = /[?&]\$?passprnt_code=(-?\d+)/.exec(location.search), t = /[?&]\$?passprnt_message=([^&]*)/.exec(location.search), msg = '';
+    if (!m) return null;
+    try { msg = decodeURIComponent(t ? t[1].replace(/\+/g, ' ') : ''); } catch (e) {}
+    history.replaceState(null, '', location.pathname);
+    return { code: +m[1], msg: msg };
+  }
+  /** กลับมาจาก PassPRNT → บันทึกผล เปิดหน้าคิวของบิลเดิม แล้วส่งใบถัดไป · คืน false = ไม่ใช่งานพิมพ์ของหน้านี้ */
+  function prResume(ret) {
+    return kvGet('prjob').then(function (job) {
+      if (!job || !S.pack) return false;
+      var ok = ret.code === 0, more = ok && job.i + 1 < job.parts.length;
+      if (tabs) tabs.postMessage('moved');
+      return kvSet('prjob', null).then(function () {
+        return prMark(job, job.parts[job.i], ok ? 'ok' : 'err', ok ? '' : prErr(ret.code, ret.msg));
+      }).then(function () { return job.test ? prSample() : getOne('bills', job.uuid); }).then(function (b) {
+        if (!b || (!job.test && b.event_id !== S.eventId)) return false;
+        if (job.test) { S.dayDate = today(); S.dayFilter = 'all'; }
+        S.done = job.test ? null : b; S.doneFrom = job.from;
+        return (job.test ? loadDay() : Promise.resolve()).then(function () {
+          go(job.test ? 'day' : 'done');
+          if (!ok) { if (job.test) toast(prErr(ret.code, ret.msg), true); }   // บิลจริง: ข้อความอยู่ในการ์ดพิมพ์แล้ว
+          else if (!more) toast('พิมพ์' + prNames(job.parts[job.i]) + 'แล้ว');
+          else {
+            job.i++; S.prNext = job;   // ถ้า Safari ไม่ยอมให้เปิดแอปเอง ปุ่ม "พิมพ์...ต่อ" ยังอยู่บนจอ
+            setTimeout(function () { if (S.prNext === job && S.view === (job.test ? 'day' : 'done')) prSend(job, b); }, 500);
+          }
+          return true;
+        });
+      });
+    });
+  }
+  // PassPRNT เปิด POS กลับมาเป็นแท็บใหม่ → แท็บเก่าหยุดทำงาน กันขายสองแท็บพร้อมกัน
+  var tabs = window.BroadcastChannel ? new BroadcastChannel('gdpos-tab') : null;
+  if (tabs) tabs.onmessage = function (e) {
+    if (e.data !== 'moved' || navigator.standalone) return;
+    clearTimeout(S.prTimer); clearInterval(syncTimer); S.prWait = S.prNext = null;
+    if (popupOpen()) Swal.close();
+    go('moved'); window.close();
+  };
+  function viewPrNote() {
+    var moved = S.view === 'moved';
+    return '<div class="done"><h2>' + (moved ? 'POS เปิดอยู่ในแท็บใหม่แล้ว' : 'กลับไปที่แอป POS') + '</h2><div class="muted" style="font-size:20px">' +
+      (moved ? 'ปิดแท็บนี้ได้ บิลอยู่ครบ' : (S.prRet.code === 0 ? 'พิมพ์แล้ว' : esc(prErr(S.prRet.code, S.prRet.msg))) + ' · ปิดหน้านี้ แล้วเปิด POS จากไอคอนเดิมเพื่อขายต่อ') + '</div>' +
+      '<button class="btn lg" data-act="prReload">' + (moved ? 'ใช้แท็บนี้แทน' : 'เปิด POS ในหน้านี้') + '</button></div>';
+  }
+  function prPanel(b) {
+    var ks = prKinds(), miss = ks.filter(function (k) { return !prDone(b, k); }), target = miss.length ? miss : ks, bad = null;
+    var next = S.prNext && S.prNext.uuid === b.uuid ? S.prNext : null;
+    var rows = ks.map(function (k) {
+      var x = prStat(b, k), c = !x ? 'no' : x.s === 'err' ? 'bad' : 'ok';
+      if (c === 'bad') bad = bad || { k: k, msg: x.msg };
+      return '<div class="pr-st"><span>' + PR_NAME[k] + '</span><b class="' + c + '">' + (!x ? 'ยังไม่ได้พิมพ์' : x.s === 'err' ? 'พิมพ์ไม่ออก' : (x.s === 'ok' ? 'พิมพ์แล้ว ' : 'ส่งไปพิมพ์แล้ว ') + hhmm(x.at)) + '</b></div>';
+    }).join('');
+    return '<section class="card pr-card"><h2>พิมพ์ใบของคิว ' + b.queue_no + '</h2>' +
+      (next ? '<button class="btn pri pr-main" data-act="prNext">พิมพ์' + prNames(next.parts[next.i]) + 'ต่อ</button>'
+        : '<button class="btn ' + (miss.length ? 'pri' : 'out') + ' pr-main" data-act="prGo" data-v="' + target.join('') + '">' + (miss.length ? 'พิมพ์' : 'พิมพ์ซ้ำ ') + prNames(target) + '</button>') +
+      (ks.length > 1 ? '<div class="pr-two">' + ks.map(function (k) { return '<button class="btn out lg" data-act="prGo" data-v="' + k + '">เฉพาะ' + PR_NAME[k] + '</button>'; }).join('') + '</div>' : '') +
+      '<div class="pr-sts">' + rows + '</div>' +
+      (bad ? '<div class="note bad"><b>' + PR_NAME[bad.k] + 'พิมพ์ไม่ออก</b><br>' + esc(bad.msg) + ' · บิลบันทึกแล้ว ยอดไม่หาย</div>' : '') +
+      (S.prHint ? '<div class="note">ถ้าแอป PassPRNT ไม่เปิดขึ้นมา ให้ลงแอป Star PassPRNT จาก App Store แล้วกดพิมพ์อีกครั้ง</div>' : '') + '</section>';
+  }
+  function prSettings() {
+    function seg(label, key, opts) {
+      return '<div class="pr-set"><span>' + label + '</span><div class="dv-seg">' + opts.map(function (o) {
+        return '<button class="' + (S.pr[key] === o[0] ? 'on' : '') + '" aria-pressed="' + (S.pr[key] === o[0]) + '" data-act="prSet" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
+    }
+    return '<div class="card pr-conf"><h3>เครื่องพิมพ์ของ iPad เครื่องนี้</h3>' + seg('พิมพ์ใบหลังรับเงิน', 'on', [[1, 'เปิด'], [0, 'ปิด']]) + (!S.pr.on ? '' :
+      seg('กระดาษ', 'w', [[80, '80 มม.'], [58, '58 มม.']]) + seg('ใบเสร็จลูกค้า', 'r', [[1, 'พิมพ์'], [0, 'ไม่พิมพ์']]) + seg('ใบครัว', 'k', [[1, 'พิมพ์'], [0, 'ไม่พิมพ์']]) +
+      (S.pr.r && S.pr.k ? seg('พิมพ์ 2 ใบ', 'join', [[0, 'แยกใบ'], [1, 'ต่อกันใบเดียว']]) : '') +
+      '<div class="muted small">ใช้กับปริ้นเตอร์ Star: ลงแอป Star PassPRNT จาก App Store แล้วเลือกปริ้นเตอร์ในแอปนั้นก่อน</div>' +
+      (S.prNext && S.prNext.test ? '<button class="btn pri lg" data-act="prNext">พิมพ์' + prNames(S.prNext.parts[S.prNext.i]) + 'ต่อ</button>' : '') +
+      '<div class="pr-two"><button class="btn lg" data-act="prView">ดูตัวอย่าง</button><button class="btn out lg" data-act="prTest"' + (prKinds().length ? '' : ' disabled') + '>ทดลองพิมพ์</button></div>') + '</div>';
   }
   function confirmPay() {
     if (S.busy) return;
@@ -874,7 +1073,7 @@
     if (c.kind === 'CASH') { if (S.pay.recv < t.total) return; extra = { cash: r2(S.pay.recv), change: r2(S.pay.recv - t.total) }; }
     S.busy = true;
     saveBill(c, extra).then(function (bill) {
-      S.busy = false; S.done = bill; S.cart = []; S.disc = null; saveCart();
+      S.busy = false; S.done = bill; S.doneFrom = ''; S.prNext = null; S.prHint = false; S.cart = []; S.disc = null; saveCart();
       return countPending().then(function () { go('done'); sync(false); });
     }).catch(function (e) { S.busy = false; toast('บันทึกบิลไม่สำเร็จ: ' + e.message, true); });
   }
@@ -929,6 +1128,7 @@
         .sort(function (a, b) { return b.queue_no - a.queue_no; });
       S.eventBillCount = all.filter(function (b) { return b.event_id === S.eventId; }).length;
       S.errBills = all.filter(function (b) { return !b.synced && b.sync_error; });
+      return prLoad(S.dayDate);
     });
   }
   /* หน้า ยอด/ส่งข้อมูล — แบบ A (Sun เลือก 17/12/2026): หน้าเดียว
@@ -988,9 +1188,10 @@
       return '<div class="dv-br' + (v ? ' void' : '') + '"><span class="q">' + b.queue_no + '</span><span class="tm">' + hhmm(b.sold_at) + '</span>' +
         '<span class="it">' + b.items.map(function (i) { return esc(i.name + '×' + i.qty) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') +
         (b.discounts.length ? '<span class="sm promo">' + esc(b.discounts.map(function (d) { return d.label + ' −' + money(d.amount); }).join(' · ')) + '</span>' : '') +
-        (v && b.void_reason ? '<span class="sm">ยกเลิก: ' + esc(b.void_reason) + '</span>' : '') + (b.sync_error ? '<span class="sm bad">' + esc(b.sync_error) + '</span>' : '') + '</span>' +
+        (v && b.void_reason ? '<span class="sm">ยกเลิก: ' + esc(b.void_reason) + '</span>' : '') + (b.sync_error ? '<span class="sm bad">' + esc(b.sync_error) + '</span>' : '') +
+        (!v && prMiss(b).length ? '<span class="sm pr-miss">ยังไม่ได้พิมพ์' + prNames(prMiss(b)) + '</span>' : '') + '</span>' +
         '<span class="ch">' + esc(b.channel_name) + '</span><span class="amt">' + money(b.total) + '</span><span>' + tag + '</span>' +
-        '<span>' + (v ? '' : '<button class="btn danger sm" data-act="void" data-u="' + b.uuid + '">ยกเลิก</button>') + '</span></div>';
+        '<span class="dv-ba">' + (v ? '' : (prKinds().length ? '<button class="btn out sm" data-act="prBill" data-u="' + b.uuid + '">พิมพ์</button>' : '') + '<button class="btn danger sm" data-act="void" data-u="' + b.uuid + '">ยกเลิก</button>') + '</span></div>';
     }).join('');
     var seg = [['all', 'ทั้งหมด ' + bills.length], ['pending', 'รอส่ง ' + unsent.length], ['void', 'ยกเลิก ' + voids.length]].map(function (x) {
       return '<button class="' + (f === x[0] ? 'on' : '') + (x[0] === 'pending' && dayRej.length ? ' bad' : '') + '" data-act="dayFilter" data-v="' + x[0] + '">' + x[1] + '</button>';
@@ -1010,13 +1211,13 @@
         : '<button class="btn pri dv-big" data-act="go" data-v="login">ใส่ PIN เพื่อส่งข้อมูล</button>') + '</div>';
     var foot = '<div class="dv-foot"><span>ไม่มีเน็ตทั้งวัน?</span><a href="#" data-act="export">Export ไฟล์ส่งเจ้าของร้าน (' + (S.eventBillCount || 0) + ' บิล) ›</a></div>' +
       '<div class="dv-foot"><span>เครื่อง: ' + esc(S.device || '-') + '</span></div>';
-    return head + '<div class="dv-body"><div class="dv-left">' + updateBanner() + daysw + moneyHtml + billCard + '</div><aside class="dv-right">' + stBox + close + foot + '</aside></div>';
+    return head + '<div class="dv-body"><div class="dv-left">' + updateBanner() + daysw + moneyHtml + billCard + '</div><aside class="dv-right">' + stBox + close + prSettings() + foot + '</aside></div>';
   }
   function addDays(ymd, n) { var d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 
   // ================================================================== การกด
   // กันกดซ้ำรัวๆ (10/12/2026): ปุ่มเดิมกดซ้ำเร็วเกินไปจะไม่ทำงาน — ปุ่มงานหนัก (จ่ายเงิน/ส่งข้อมูล/เปลี่ยนหน้า) เว้น 0.8 วิ
-  var SLOW = { closeDay: 1, note: 1, payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
+  var SLOW = { prGo: 1, prNext: 1, prTest: 1, prBill: 1, prBack: 1, closeDay: 1, note: 1, payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
   var FAST = { cashKey: 1, pin: 1, cashAdd: 1 };   // ตัวเลข/แบงก์ ตั้งใจกดซ้ำได้ (แต่กันเด้งซ้ำจากนิ้วเดียว)
   var lastTap = { k: '', t: 0 };
   document.addEventListener('click', function (ev) {
@@ -1112,7 +1313,20 @@
       case 'qrZoom':
         SW.fire({ imageUrl: S.pack.promptpay.image || '', imageAlt: 'QR ของร้าน', showConfirmButton: false, showCloseButton: true, width: 'auto', padding: '10px', customClass: { popup: 'gd-swal qrpop' } });
         return;
-      case 'nextBill': go('sell'); afterRenderSell(); return;
+      case 'nextBill': S.prNext = null; S.prHint = false; go('sell'); afterRenderSell(); return;
+      case 'prGo': prStart(d.v.split(''), S.done); return;
+      case 'prNext': var nj = S.prNext; if (nj) prSend(nj, nj.test ? prSample() : S.done); return;
+      case 'prTest': S.doneFrom = ''; prStart(prKinds(), prSample(), true); return;
+      case 'prBill':
+        var pb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (!pb) return;
+        S.done = pb; S.doneFrom = 'day'; S.prNext = null; S.prHint = false; go('done'); return;
+      case 'prBack': S.prNext = null; S.dayDate = S.done.sale_date; loadDay().then(function () { go('day'); }); return;
+      case 'prReload': location.reload(); return;
+      case 'prSet': S.pr[d.k] = +d.v; S.prNext = null; kvSet('printer', S.pr); render(); return;
+      case 'prView':
+        SW.fire({ title: 'ตัวอย่างใบ ' + S.pr.w + ' มม.', width: 760, confirmButtonText: 'ปิด', customClass: { popup: 'gd-swal' },
+          html: '<div class="pr-prev">' + prKinds().map(function (k) { return '<div>' + slip(k, prSample()) + '</div>'; }).join('') + '</div>' });
+        return;
       case 'syncNow': sync(true).then(render); render(); return;
       case 'export': exportFile(); return;
       case 'closeDay': closeDay(); return;
@@ -1132,15 +1346,17 @@
 
   // ================================================================== เริ่มต้น
   function start() {
+    S.prRet = prReturn();
     if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
     if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () {}); }
     loadGuide();
     openDB().then(function () {
-      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync'), kvGet('attn')]);
+      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync'), kvGet('attn'), kvGet('printer')]);
     }).then(function (r) {
       S.token = r[0] || ''; S.device = r[1] || ''; S.base = r[2] || ''; S.events = r[4] || [];
       if (r[6]) { S.lastSync = r[6].at; S.lastSyncMsg = r[6].msg; }
       S.attn = r[7] || {};
+      if (r[8]) for (var pk in S.pr) if (r[8][pk] != null) S.pr[pk] = r[8][pk];
       var evId = r[3] || 0, cart = r[5];
       return countPending().then(function () {
         if (!evId) return null;
@@ -1150,6 +1366,10 @@
       });
     }).then(function () {
       scheduleSync();
+      return S.prRet ? prResume(S.prRet) : false;
+    }).then(function (resumed) {
+      if (resumed) { if (S.pending && S.token) sync(false); return; }
+      if (S.prRet && !S.token && !S.pack) { go('prret'); return; }   // เปิด POS จากไอคอน แต่ผลพิมพ์กลับมาเปิดใน Safari (ที่เก็บข้อมูลแยกกัน)
       if (!S.token && !S.pack) { go('login'); return; }
       if (!S.pack) { go('events'); loadEvents().then(render); return; }
       go(S.cart.length ? 'sell' : 'open'); afterRenderSell();
