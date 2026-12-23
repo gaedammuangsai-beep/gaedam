@@ -506,3 +506,23 @@ button, input, select, textarea { font-family: inherit; }
 /* 17/12/2026 Sun: บิลเกิน 10 รายการ → เลื่อนขึ้นลงในกล่อง (สูงประมาณ 10 แถว) */
 .dv-list.scroll { max-height: 650px; max-height: min(650px, max(300px, calc(100dvh - 470px))); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #C9B9A3 transparent; }
 .dv-list.scroll::-webkit-scrollbar { width: 10px; } .dv-list.scroll::-webkit-scrollbar-thumb { background: #C9B9A3; border-radius: 10px; border: 2px solid #fff; }
+/* พิมพ์ใบเสร็จ + ใบครัว (22/12/2026) */
+.done-pr { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 18px; padding: 18px 22px calc(18px + var(--safe-b)); }
+.done-pr .done { border: 1px solid var(--line); border-radius: 18px; }
+.done-pr aside { display: flex; flex-direction: column; gap: 16px; }
+.done-pr aside > .btn { height: 76px; font-size: 22px; }
+.pr-card { flex: 1; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.pr-card h2 { margin: 0; font-size: 24px; }
+.btn.pr-main { height: 88px; font-size: 23px; border-radius: 16px; padding: 0 10px; }
+.pr-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .pr-two .btn { padding: 0 8px; }
+.pr-sts { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.pr-st { display: flex; justify-content: space-between; gap: 10px; font-size: 18px; }
+.pr-st .ok { color: #17603A; } .pr-st .no { color: var(--warn-ink); } .pr-st .bad { color: var(--red); }
+.pr-conf { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.pr-conf h3 { margin: 0; font-size: 20px; }
+.pr-set { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 16px; }
+.pr-set .dv-seg button { min-height: 44px; } .pr-set .dv-seg button.on { background: var(--teal); color: #fff; }
+.pr-prev { display: flex; gap: 16px; justify-content: center; align-items: flex-start; background: #DAD3C7; padding: 16px; border-radius: 12px; }
+.pr-prev > div { zoom: .56; }
+.dv-ba { display: flex; flex-direction: column; gap: 6px; } .dv-br .it .pr-miss { color: var(--warn-ink); font-weight: 600; }
+@media (max-width: 1000px) { .done-pr { grid-template-columns: 1fr; } }
