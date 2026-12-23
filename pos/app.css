@@ -526,3 +526,26 @@ button, input, select, textarea { font-family: inherit; }
 .pr-prev > div { zoom: .56; }
 .dv-ba { display: flex; flex-direction: column; gap: 6px; } .dv-br .it .pr-miss { color: var(--warn-ink); font-weight: 600; }
 @media (max-width: 1000px) { .done-pr { grid-template-columns: 1fr; } }
+.pr-step b { min-width: 84px; align-self: center; text-align: center; font-size: 16px; } .pr-step button { min-width: 52px; font-size: 22px; }
+.pr-two.pr-big { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.pr-big .btn { height: 140px; font-size: 27px; border-radius: 18px; flex-direction: column; gap: 4px; white-space: normal; } .pr-big small { font-size: 15px; font-weight: 400; }
+.btn.pr-ok { background: #E3F1E8; color: #17603A; border-color: #9CCBB0; }
+/* 23/12/2026 Sun: หัวจอติดด้านบนเสมอ เหมือนแถบท้าย · หน้าขายสูงพอดีจอ เลื่อนเฉพาะเมนูกับรายการในบิล */
+.top { position: sticky; top: 0; z-index: 20; flex-shrink: 0; margin-top: calc(-1 * var(--safe-t)); padding-top: calc(8px + var(--safe-t)); }
+.gbar { z-index: 20; }
+.guide-sec { scroll-margin-top: calc(84px + var(--safe-t)); }
+.dv-right { top: calc(80px + var(--safe-t)); }
+@media (min-width: 641px) { .screen.v-sell { height: 100vh; height: 100dvh; min-height: 0; } .v-sell .sell { height: auto; } }
+/* พักบิล (23/12/2026) */
+.cart-head { gap: 8px; } .cart-head .row { gap: 6px; } .cart-head .btn { height: 44px; padding: 0 12px; white-space: nowrap; }
+.btn.hold-b { background: var(--gold-bg); border-color: var(--gold); color: #6B4E12; }
+.hold-on { margin: 4px 16px 2px; padding: 8px 12px; border-radius: 10px; background: var(--gold-bg); color: #6B4E12; font-size: 15px; overflow-wrap: anywhere; }
+.hold-strip { margin: 6px 16px 4px; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1.5px solid #F0C49F; background: var(--warn-bg); color: var(--warn-ink); display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; }
+.hd-sum { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; } .hd-sum b { font-size: 24px; }
+.hd { display: flex; align-items: center; gap: 18px; }
+.hd-q { flex: none; min-width: 74px; text-align: center; color: var(--teal); } .hd-q small { display: block; color: var(--muted); } .hd-q b { font-size: 40px; line-height: 1.1; }
+.hd-n { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; } .hd-it { margin-top: 6px; line-height: 1.5; }
+.hd-t { font-size: 24px; font-weight: 700; white-space: nowrap; }
+.hd-a { flex: none; width: 210px; display: flex; flex-direction: column; gap: 8px; } .hd-a .row .btn { padding: 0 8px; }
+.hd-pop { max-height: 260px; overflow-y: auto; margin-top: 12px; text-align: left; }
+@media (max-width: 800px) { .hd { flex-wrap: wrap; } .hd-a { width: 100%; } }
