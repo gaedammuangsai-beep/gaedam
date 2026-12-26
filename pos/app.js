@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261226f';
+  var APP_VERSION = '20261226h';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -847,7 +847,7 @@
     var lines = S.cart.map(function (l, i) {
       var m = S.menuById[l.menu_id], hasTop = menuGroups(m).length > 0;
       return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">' + money(l.unit_price) +
-        (l.toppings.length ? ' + ' + esc(l.toppings.map(function (x) { return x.name + ' ' + money(x.price); }).join(', ')) : '') + '</div>' +
+        (l.toppings.length ? ' + ' + esc(l.toppings.map(function (x) { return x.name + (x.price ? ' ' + money(x.price) : ''); }).join(', ')) : '') + '</div>' +
         '<div class="lacts">' + (hasTop ? '<a href="#" data-act="editTop" data-i="' + i + '" class="small b">' + (l.toppings.length ? 'แก้ท็อปปิ้ง' : '+ ท็อปปิ้ง') + '</a>' : '') +
         (l.note ? '' : '<a href="#" data-act="note" data-i="' + i + '" class="small b addnote">+ หมายเหตุ</a>') + '</div></div>' +
         '<div class="qty"><button data-act="qty" data-i="' + i + '" data-d="-1" aria-label="ลด">−</button><span>' + l.qty + '</span><button data-act="qty" data-i="' + i + '" data-d="1" aria-label="เพิ่ม">+</button></div>' +
@@ -884,17 +884,29 @@
     var m = S.menuById[menuId], gs = menuGroups(m), all = [];
     gs.forEach(function (g) { all = all.concat(g.toppings); });
     var st = { sel: Object.assign({}, sel), qty: qty };
+    // เลือกได้ไม่เกินกี่อย่างต่อกลุ่ม (26/12/2026) — 0/ไม่มีค่า (ข้อมูลเก่าในเครื่อง) = ไม่จำกัด · จำกัด 1 = แตะอันใหม่แทนอันเดิม
+    function maxOf(g) { return +g.max_select || 0; }
+    function cnt(g) { return g.toppings.filter(function (t) { return st.sel[t.id]; }).length; }
+    function limChip(g) { var x = maxOf(g), c = cnt(g); return x ? '<span class="tp-lim' + (c > x ? ' over' : c === x ? ' full' : '') + '">เลือกได้ ' + x + ' อย่าง · เลือกแล้ว ' + c + '</span>' : ''; }
+    function pick(id) {
+      if (st.sel[id]) { st.sel[id] = false; return; }
+      var g = gs.filter(function (x) { return x.toppings.some(function (t) { return t.id === +id; }); })[0], x = g ? maxOf(g) : 0;
+      if (x === 1) g.toppings.forEach(function (t) { st.sel[t.id] = false; });
+      else if (x && cnt(g) >= x) { toast(g.name + ' เลือกได้ไม่เกิน ' + x + ' อย่าง — เอาอันเดิมออกก่อน', true); return; }
+      st.sel[id] = true;
+    }
     function total() { var add = 0; all.forEach(function (t) { if (st.sel[t.id]) add += t.price; }); return { add: add, sum: r2((m.price + add) * st.qty) }; }
-    function optBtn(t) {
-      return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : '') + '" data-tp="sel" data-id="' + t.id + '">' +
-        (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="otx"><span class="onm">' + esc(t.name) + '</span><b>+' + money(t.price) + '</b></span></button>';
+    function optBtn(t, full) {
+      return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : full ? ' dim' : '') + '" data-tp="sel" data-id="' + t.id + '">' +
+        (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="otx"><span class="onm">' + esc(t.name) + '</span>' + (t.price ? '<b>+' + money(t.price) + '</b>' : '') + '</span></button>';
     }
     function draw() {
       var tt = total(), box = document.getElementById('tp-body');
       if (!box) return;
-      box.innerHTML = '<div class="tp-sub">ราคา ' + money(m.price) + (gs.length === 1 ? ' · ' + esc(gs[0].name) : '') + ' (เลือกได้หลายอย่าง)</div>' +
+      box.innerHTML = '<div class="tp-sub">ราคา ' + money(m.price) + (gs.length === 1 ? ' · ' + esc(gs[0].name) + ' ' + limChip(gs[0]) : '') + (gs.some(maxOf) ? '' : ' (เลือกได้หลายอย่าง)') + '</div>' +
         gs.map(function (g) {
-          return (gs.length > 1 ? '<div class="tp-gh">' + esc(g.name) + '</div>' : '') + '<div class="opts">' + g.toppings.map(optBtn).join('') + '</div>';
+          var full = maxOf(g) > 1 && cnt(g) >= maxOf(g);
+          return (gs.length > 1 ? '<div class="tp-gh">' + esc(g.name) + ' ' + limChip(g) + '</div>' : '') + '<div class="opts">' + g.toppings.map(function (t) { return optBtn(t, full); }).join('') + '</div>';
         }).join('') +
         '<div class="tp-qty"><span class="b">จำนวน</span><div class="qty"><button type="button" data-tp="qty" data-d="-1" aria-label="ลด">−</button><span>' + st.qty +
         '</span><button type="button" data-tp="qty" data-d="1" aria-label="เพิ่ม">+</button></div></div>' +
@@ -903,15 +915,20 @@
     }
     SW.fire({
       title: esc(m.name), html: (m.image ? fitImg(m.image, 'tp-img') : '') + '<div id="tp-body"></div>',
-      width: 720, showCancelButton: true, confirmButtonText: 'ใส่บิล',
+      width: 860, showCancelButton: true, confirmButtonText: 'ใส่บิล',
       didOpen: function (popup) {
         draw();
         popup.addEventListener('click', function (e) {
           var b = e.target.closest('[data-tp]'); if (!b) return;
-          if (b.dataset.tp === 'sel') st.sel[b.dataset.id] = !st.sel[b.dataset.id];
+          if (b.dataset.tp === 'sel') { pick(b.dataset.id); Swal.resetValidationMessage(); }
           else st.qty = Math.max(1, Math.min(99, st.qty + (+b.dataset.d)));
           draw();
         });
+      },
+      preConfirm: function () {   // รายการเดิมในบิลที่เลือกไว้ก่อนตั้งจำนวน อาจเกิน
+        var ov = gs.filter(function (g) { return maxOf(g) && cnt(g) > maxOf(g); })[0];
+        if (ov) { Swal.showValidationMessage(esc(ov.name) + ' เลือกได้ไม่เกิน ' + maxOf(ov) + ' อย่าง'); return false; }
+        return true;
       }
     }).then(function (r) {
       if (!r.isConfirmed) return;
