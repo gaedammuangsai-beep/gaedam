@@ -700,3 +700,9 @@ table.t.rd td:first-child { white-space: nowrap; color: var(--ink); width: 1%; p
 .pr-bar b { font-size: 17px; white-space: nowrap; } .pr-bar small { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pr-bar svg { flex: none; color: #8B0000; transition: transform .15s; } .pr-bar[aria-expanded="true"] svg { transform: rotate(180deg); }
 .pr-conf:not(.fold) { padding-top: 0; } .pr-conf:not(.fold) .pr-bar { border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+/* จำนวนท็อปปิ้งที่เลือกได้ต่อกลุ่ม (26/12/2026) */
+.tp-lim { display: inline-block; font-size: 14px; font-weight: 600; padding: 1px 10px; border-radius: 999px; background: #FFF4DC; color: #7A4B00; white-space: nowrap; }
+.tp-lim.full { background: var(--teal-bg); color: var(--teal-ink); } .tp-lim.over { background: #FDE8E8; color: #9B1C1C; }
+.opt.dim { opacity: .45; }
+/* 26/12/2026 Sun: iPad เลือกท็อปปิ้งแถวละ 4 (โทรศัพท์แถวละ 2 เหมือนเดิม) */
+@media (min-width: 641px) { .gd-swal .opts { grid-template-columns: repeat(4, minmax(0, 1fr)); } .gd-swal .opt { padding: 8px 10px; } .gd-swal .opt .othumb { width: 42px; height: 42px; margin-right: 2px; } }
