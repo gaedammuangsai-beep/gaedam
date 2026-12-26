@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261223i';
+  var APP_VERSION = '20261226d';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -182,8 +182,9 @@
     cart: [], disc: null, pending: 0, syncing: false, lastSync: '', lastSyncMsg: '', attn: {},
     pay: null, done: null, pin: '', pinMsg: '', busy: false, sheet: null, dayDate: '', dayBills: [],
     menuById: {}, groupById: {}, catById: {},
-    pr: { on: 0, w: 80, r: 1, k: 1, join: 0, via: 0, lang: 0, fast: 1, tr: 114, tk: 40, hk: 4 },   // tr/tk = เลื่อนกระดาษท้ายใบเสร็จ/ใบครัว, hk = หัวใบครัว (จุด, 8 = 1 มม.) · ตั้งค่าเครื่องพิมพ์ของเครื่องนี้ · join 1 = พิมพ์ต่อกันเป็นใบยาวใบเดียว (ฉีกเอง)
+    pr: { on: 0, w: 80, r: 1, k: 1, join: 0, via: 0, lang: 0, fast: 1, tr: 114, tk: 40, hk: 4, dr: 0, dp: 0, sm: 2, v: 2 },   // sm = 2 ลื่น (ข้อมูลครึ่งเดียว) · 1 คมชัด · 0 ปรับการส่งเอง · v = รุ่นของค่าที่จำ · dr = เปิดลิ้นชักเงินหลังใบเสร็จ (1 ทุกใบ · 2 เฉพาะเงินสด · 0 ปิด), dp = แบบคำสั่งเปิดลิ้นชัก (ลำดับใน KICKS) · tr/tk = เลื่อนกระดาษท้ายใบเสร็จ/ใบครัว, hk = หัวใบครัว (จุด, 8 = 1 มม.) · ตั้งค่าเครื่องพิมพ์ของเครื่องนี้ · join 1 = พิมพ์ต่อกันเป็นใบยาวใบเดียว (ฉีกเอง)
     prStat: {}, prWait: null, prNext: null, prHint: false, prRet: null, doneFrom: '',
+    look: null, carts: {},   // look = งานอื่นที่กำลังเปิดดู (ไม่จำข้ามการเปิดแอป)
     hold: null, held: []   // hold = บิลพักที่เปิดอยู่บนหน้าขาย · held = บิลพักทั้งหมดในเครื่อง (ทุกงาน)
   };
 
@@ -200,7 +201,24 @@
     var ids = m.topping_group_ids || (m.topping_group_id ? [m.topping_group_id] : []);
     return ids.map(function (id) { return S.groupById[id]; }).filter(function (g) { return g && g.toppings.length; });
   }
-  function saveCart() { kvSet('cart', { event_id: S.eventId, cart: S.cart, disc: S.disc, hold: S.hold }); }
+  // รายการที่กดค้างยังไม่จ่ายของงานอื่น เก็บแยกตามงานที่ kv 'carts' (26/12/2026) · งานที่ขายอยู่ยังใช้ kv 'cart' เดิม · S.carts = จำนวนรายการ ไว้แสดงป้าย
+  function cartsLoad(v) { S.carts = {}; for (var k in v || {}) S.carts[k] = v[k].cart.length; }
+  function cartKeep(evId) {
+    if (!evId) return Promise.resolve();
+    return kvGet('carts').then(function (v) {
+      v = v || {};
+      if (S.cart.length && !S.hold) v[evId] = { cart: S.cart, disc: S.disc }; else delete v[evId];
+      cartsLoad(v); return kvSet('carts', v);
+    });
+  }
+  function cartTake(evId) {
+    return kvGet('carts').then(function (v) {
+      v = v || {}; var c = v[evId];
+      S.cart = c ? c.cart : []; S.disc = c ? c.disc || null : null; S.hold = null;
+      return Promise.resolve(saveCart()).then(function () { delete v[evId]; cartsLoad(v); return c ? kvSet('carts', v) : null; });
+    });
+  }
+  function saveCart() { return kvSet('cart', { event_id: S.eventId, cart: S.cart, disc: S.disc, hold: S.hold }); }
 
   // ================================================================== โปรโมชั่น + ยอดเงิน
   function lineUnit(l) { return r2(l.unit_price + l.toppings.reduce(function (s, t) { return s + t.price; }, 0)); }
@@ -326,6 +344,7 @@
           cash_received: extra && extra.cash != null ? extra.cash : null, change: extra && extra.change != null ? extra.change : null,
           status: 'PAID', synced: 0, pack_version: S.pack.version
         };
+        if (extra && extra.qr) bill.qr = extra.qr;   // QR ที่ลูกค้าสแกน (25/12/2026) เก็บในเครื่อง ไม่ส่งเข้า ERP
         if (rec) {
           reprint = kitchenStale(rec, items);
           bill.hold = Object.assign({}, rec.hold, reprint ? { fix: 1 } : null);
@@ -394,7 +413,7 @@
     var h = S.hold, t = totals();
     SW.fire({
       title: h ? 'พักบิลคิว ' + h.queue_no + ' ต่อ' : 'พักบิลนี้ไว้ก่อน', width: 560,
-      html: '<div class="note" style="text-align:left">ยอด ฿' + money(t.total) + ' ยังไม่ได้รับเงิน · ' + (h ? 'รายการที่แก้จะถูกเก็บไว้' : 'ลูกค้าได้เลขคิวเลย แล้วมาจ่ายทีหลัง') + '</div>' +
+      html: '<div class="note" style="text-align:left">ยอด ' + money(t.total) + ' บาท ยังไม่ได้รับเงิน · ' + (h ? 'รายการที่แก้จะถูกเก็บไว้' : 'ลูกค้าได้เลขคิวเลย แล้วมาจ่ายทีหลัง') + '</div>' +
         '<label class="field" style="margin-top:12px;text-align:left"><span class="small muted">ชื่อ / เบอร์ / เวลามารับ (ไม่ใส่ก็ได้)</span><input id="holdName" maxlength="60" placeholder="เช่น คุณแอน รับ 17:00" value="' + esc(h ? h.name : '') + '"></label>',
       showCancelButton: true, confirmButtonText: 'พักบิล',
       preConfirm: function () { return document.getElementById('holdName').value.replace(/\s+/g, ' ').trim(); }
@@ -428,7 +447,7 @@
   }
   function holdCancel(id) {
     var rec = S.held.filter(function (b) { return b.uuid === id; })[0]; if (!rec) return;
-    ask('ยกเลิกบิลพักคิว ' + rec.queue_no + '?', '฿' + money(rec.total) + (rec.hold.name ? ' · ' + esc(rec.hold.name) : '') + '<br>บิลนี้ยังไม่ได้รับเงิน ยกเลิกแล้วเรียกคืนไม่ได้' + (prDone(rec, 'k') ? '<br><b>พิมพ์ใบครัวไปแล้ว แจ้งครัวด้วย</b>' : ''), 'ยกเลิกบิลนี้', true).then(function (yes) {
+    ask('ยกเลิกบิลพักคิว ' + rec.queue_no + '?', money(rec.total) + ' บาท' + (rec.hold.name ? ' · ' + esc(rec.hold.name) : '') + '<br>บิลนี้ยังไม่ได้รับเงิน ยกเลิกแล้วเรียกคืนไม่ได้' + (prDone(rec, 'k') ? '<br><b>พิมพ์ใบครัวไปแล้ว แจ้งครัวด้วย</b>' : ''), 'ยกเลิกบิลนี้', true).then(function (yes) {
       if (!yes) return;
       return tx('kv', 'readwrite', function (st) {
         var g = st.get('held');
@@ -442,22 +461,22 @@
   function heldWhen(b) { return (b.sale_date === today() ? '' : thDate(b.sale_date) + ' ') + hhmm(b.hold.at); }
   function viewHeld() {
     var list = heldHere();
-    return topBar('บิลพัก รอรับเงิน', S.pack.event.name, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>') +
-      '<div class="page"><div class="hd-sum"><b>' + list.length + ' ใบ · ฿' + money(heldSum(list)) + '</b><span class="muted">ยังไม่นับเป็นยอดขาย และต้องเคลียร์ให้หมดก่อนปิดยอดวัน</span></div>' +
+    return topBar('บิลพัก รอรับเงิน', S.pack.event.name, '<button class="btn bk" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>') +
+      '<div class="page"><div class="hd-sum"><b>' + list.length + ' ใบ · ' + money(heldSum(list)) + ' บาท</b><span class="muted">ยังไม่นับเป็นยอดขาย และต้องเคลียร์ให้หมดก่อนปิดยอดวัน</span></div>' +
       (list.length ? '<div class="list">' + list.map(function (b) {
         var u = '" data-u="' + b.uuid + '">';
         return '<section class="card hd"><div class="hd-q"><small>คิว</small><b>' + b.queue_no + '</b></div><div class="grow">' +
           '<div class="hd-n">' + (b.hold.name ? esc(b.hold.name) : 'ไม่ได้ใส่ชื่อ') + '</div><div class="muted small">พักไว้ ' + esc(heldWhen(b)) + (prDone(b, 'k') ? ' · พิมพ์ใบครัวแล้ว' : '') + (S.hold && S.hold.uuid === b.uuid ? ' · เปิดอยู่บนหน้าขาย' : '') + '</div>' +
           '<div class="hd-it">' + b.items.map(function (i) { return esc(i.name + ' ×' + i.qty + (i.toppings.length ? ' (' + i.toppings.map(function (t) { return t.name; }).join(', ') + ')' : '')) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') + '</div></div>' +
-          '<div class="hd-t">฿' + money(b.total) + '</div><div class="hd-a"><button class="btn pri lg" data-act="holdOpen' + u + 'รับเงิน / แก้บิล</button><div class="row">' +
+          '<div class="hd-t">' + money(b.total) + '</div><div class="hd-a"><button class="btn pri lg" data-act="holdOpen' + u + 'รับเงิน / แก้บิล</button><div class="row">' +
           (prKindsOf(b).length ? '<button class="btn out grow" data-act="holdPrint' + u + 'ใบครัว</button>' : '') + '<button class="btn danger grow" data-act="holdCancel' + u + 'ยกเลิก</button></div></div></section>';
       }).join('') + '</div>' : '<div class="empty">ไม่มีบิลพัก</div>') + '</div>';
   }
   /** มีบิลพัก → ปิดยอดวันไม่ได้ */
   function heldBlock(list) {
     return SW.fire({ icon: 'warning', title: 'ยังปิดยอดไม่ได้', width: 600, showCancelButton: true, cancelButtonText: 'ปิด', confirmButtonText: 'ไปที่บิลพัก',
-      html: '<div>มีบิลพักที่ยังไม่ได้รับเงิน <b>' + list.length + ' ใบ · ฿' + money(heldSum(list)) + '</b><br>รับเงินหรือยกเลิกให้หมดก่อน แล้วกดปิดยอดอีกครั้ง</div>' +
-        '<div class="hd-pop"><table class="t">' + list.map(function (b) { return '<tr><td>คิว <b>' + b.queue_no + '</b></td><td>' + esc(b.hold.name || '-') + '<div class="small muted">พักไว้ ' + esc(heldWhen(b)) + '</div></td><td class="n b">฿' + money(b.total) + '</td></tr>'; }).join('') + '</table></div>'
+      html: '<div>มีบิลพักที่ยังไม่ได้รับเงิน <b>' + list.length + ' ใบ · ' + money(heldSum(list)) + ' บาท</b><br>รับเงินหรือยกเลิกให้หมดก่อน แล้วกดปิดยอดอีกครั้ง</div>' +
+        '<div class="hd-pop"><table class="t">' + list.map(function (b) { return '<tr><td>คิว <b>' + b.queue_no + '</b></td><td>' + esc(b.hold.name || '-') + '<div class="small muted">พักไว้ ' + esc(heldWhen(b)) + '</div></td><td class="n b">' + money(b.total) + '</td></tr>'; }).join('') + '</table></div>'
     }).then(function (r) { if (r.isConfirmed) go('held'); });
   }
 
@@ -470,7 +489,7 @@
   }
 
   function billPayload(b) {
-    var o = {}; for (var k in b) if (k !== 'synced' && k !== 'sync_error' && k !== 'payment_kind' && k !== 'channel_name' && k !== 'pack_version' && k !== 'hold') o[k] = b[k];
+    var o = {}; for (var k in b) if (k !== 'synced' && k !== 'sync_error' && k !== 'payment_kind' && k !== 'channel_name' && k !== 'pack_version' && k !== 'hold' && k !== 'qr') o[k] = b[k];
     return o;
   }
 
@@ -489,16 +508,16 @@
     if (!outOfRange(date)) return '';
     var e = S.pack.event;
     return '<div class="note bad"><b>⚠ วันที่ ' + esc(thDate(date)) + ' ไม่อยู่ในช่วงวันงาน ' + esc(e.code) + ' (' + esc(thDate(e.start_date)) + ' – ' + esc(thDate(e.end_date)) + ')</b><br>' +
-      'บิลยังเก็บและส่งได้ แต่ยอดจะไม่เข้าใบยอดขาย — เลือกงานให้ถูก (ปุ่ม "เปลี่ยนงาน") หรือให้เจ้าของร้านแก้วันงานใน ERP แล้วกด "โหลดเมนู/ราคาใหม่"</div>';
+      'บิลยังเก็บและส่งได้ แต่ยอดจะไม่เข้าใบยอดขาย — เลือกงานให้ถูก (ปุ่ม "เปลี่ยนงาน") หรือให้เจ้าของร้านแก้วันงานใน ERP แล้วกด "โหลดข้อมูลจากส่วนกลาง"</div>';
   }
   var syncTimer = null;
   function sync(manual) {
     if (S.syncing) return Promise.resolve();
     if (!S.token) { if (manual) toast('ต้องใส่ PIN ก่อนส่งข้อมูล', true); return Promise.resolve(); }
-    S.syncing = true; refreshTopOnly();
+    S.syncing = true; S.syncRes = false; refreshTopOnly();   // syncRes = true เฉพาะเมื่อ ERP รับครบจริง
     return Promise.all([getAll('bills'), getAll('voids')]).then(function (r) {
       var bills = r[0].filter(function (b) { return !b.synced; }), voids = r[1].filter(function (v) { return !v.synced; });
-      if (!bills.length && !voids.length) { S.lastSyncMsg = 'ไม่มีบิลค้างส่ง'; return null; }
+      if (!bills.length && !voids.length) { S.lastSyncMsg = 'ไม่มีบิลค้างส่ง ส่งครบแล้ว'; S.syncRes = true; return null; }
       var chunks = [];
       for (var i = 0; i < bills.length; i += 200) chunks.push({ bills: bills.slice(i, i + 200), voids: [] });
       if (!chunks.length) chunks.push({ bills: [], voids: [] });
@@ -526,6 +545,7 @@
         });
       }, Promise.resolve(false)).then(function (stopped) {
         if (!stopped) {
+          S.syncRes = !errs.length;
           S.lastSync = nowStr();
           S.lastSyncMsg = 'ส่งแล้ว ' + sent + ' บิล' + (skipped ? ' (มีอยู่แล้ว ' + skipped + ')' : '') + (errs.length ? ' · ERP ไม่รับ ' + errs.length + ' บิล: ' + errs[0].error : '')
             + (attention.length ? ' · ERP แจ้งให้จัดการ ' + attention.length + ' วัน' : '');
@@ -580,14 +600,65 @@
   function loadPack(eventId, fromServer) {
     var p = fromServer ? api('GET', '/pack?event_id=' + eventId).then(function (r) {
       if (!r.ok) throw new Error(r.error || 'โหลดเมนูไม่สำเร็จ');
+      r.data.loaded_at = nowStr();   // เวลาโหลดล่าสุดของเครื่องนี้ เก็บแยกตามงาน
       return kvSet('pack:' + eventId, r.data).then(function () { return r.data; });
     }) : kvGet('pack:' + eventId);
     return p.then(function (pack) {
-      if (!pack) throw new Error('ยังไม่มีเมนูของงานนี้ในเครื่อง — ต่อเน็ตแล้วกด "โหลดเมนู/ราคาใหม่"');
+      if (!pack) throw new Error('ยังไม่มีเมนูของงานนี้ในเครื่อง — ต่อเน็ตแล้วกด "โหลดข้อมูลจากส่วนกลาง"');
       S.pack = pack; S.eventId = eventId; indexPack();
       if (pack.app_version) S.serverApp = pack.app_version;
       return kvSet('eventId', eventId);
     });
+  }
+  // ปุ่มโหลดข้อมูลจากส่วนกลาง: แสดงว่ากำลังทำงานอย่างน้อย 3 วินาที (โหลดนานกว่านั้นก็หมุนต่อจนเสร็จ) · ขึ้น "เสร็จแล้ว" เฉพาะเมื่อโหลดสำเร็จจริง · ผิดพลาดแจ้งทันที
+  var LOAD_MS = 3000;
+  function loadBtn(cls, icon, label, busy) {
+    var l = S.load || {}, on = l.st === 1, ok = l.st === 2;
+    return '<button class="' + cls + ' ld' + (on ? ' ld-on' : ok ? ' ld-ok' : '') + '" data-act="reloadPack"' + (on ? ' disabled aria-busy="true"' : '') + '>' +
+      (on ? '<i class="ld-bar" style="animation-delay:-' + (Date.now() - l.at) + 'ms"></i>' : '') +
+      '<span class="ld-in" role="status">' + (ok ? '<b>✓</b>' : icon) + (on ? busy : ok ? 'โหลดเสร็จแล้ว' : label) + '</span></button>';
+  }
+  function reloadPack() {
+    if (S.load && S.load.st === 1) return;
+    var me = S.load = { st: 1, at: Date.now() };
+    function show() { if (S.view === 'open' || S.view === 'day') render(); }
+    show();
+    loadPack(S.eventId, true).then(function () {
+      setTimeout(function () {
+        if (S.load !== me) return;
+        me.st = 2; toast('โหลดข้อมูลจากส่วนกลางแล้ว'); show(); if (S.view === 'sell') { render(); afterRenderSell(); }
+        setTimeout(function () { if (S.load === me) { S.load = null; show(); } }, 2000);
+      }, Math.max(0, LOAD_MS - (Date.now() - me.at)));
+    }, function (e) { S.load = null; show(); toast(e.message, true); });
+  }
+  // ปุ่มปิดยอด / ส่งข้อมูล (26/12/2026 Sun): แสดงว่ากำลังทำงานอย่างน้อย 2 วินาที แล้วขึ้นไอคอนซิงก์สำเร็จเฉพาะเมื่อสำเร็จจริง · ไม่สำเร็จแจ้งทันที
+  var ACT_MS = 2000;
+  var SYNC_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 10A9 9 0 0 0 5 6.2L3 8.2M3 3.6v4.6h4.6M3.5 14A9 9 0 0 0 19 17.8l2-2M21 20.4v-4.6h-4.6M8.6 12.2l2.4 2.4 4.4-4.8"/></svg>';
+  function actShow() { if (S.view === 'day') render(); }
+  function actStart(k) { var me = S.act = { k: k, st: 1, at: Date.now() }; actShow(); return me; }
+  function actFail(me) { if (S.act === me) { S.act = null; actShow(); } }
+  function actDone(me) {
+    return new Promise(function (res) {
+      setTimeout(function () {
+        if (S.act === me) { me.st = 2; actShow(); setTimeout(function () { actFail(me); }, 2500); }
+        res();
+      }, Math.max(0, ACT_MS - (Date.now() - me.at)));
+    });
+  }
+  function actBtn(k, cls, act, label, sub, busy, done) {
+    var a = S.act || {}, me = a.k === k, on = me && a.st === 1, ok = me && a.st === 2;
+    return '<button class="' + cls + ' ld act' + (on ? ' ld-on' : ok ? ' ld-ok' : '') + '" data-act="' + act + '"' + (a.st || S.syncing ? ' disabled' : '') + (on ? ' aria-busy="true"' : '') + '>' +
+      (on ? '<i class="ld-bar" style="animation-delay:-' + (Date.now() - a.at) + 'ms"></i>' : '') +
+      '<span class="ld-in" role="status">' + (on ? DV_ICON.reload + busy : ok ? SYNC_OK + done : '<span class="a2">' + label + '<small>' + sub + '</small></span>') + '</span></button>';
+  }
+  function syncNow() {
+    if (S.act || S.syncing) return;
+    if (!S.token) { sync(true); return; }
+    var me = actStart('sync');
+    sync(false).then(function () {
+      if (!S.syncRes) { actFail(me); toast(S.lastSyncMsg || 'ส่งไม่สำเร็จ', true); return; }
+      return actDone(me).then(function () { toast(S.lastSyncMsg); });
+    }).catch(function (e) { actFail(me); toast(e.message, true); });
   }
   function loadEvents() {
     return api('GET', '/events').then(function (r) {
@@ -602,13 +673,20 @@
     on: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0M12 20h.01"/></svg>',
     menu: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
     back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+    cal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg> ',
+    pin: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg> ',
+    eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    chart: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V5M17 16V9"/></svg>',
+    gear: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>',
+    book: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14"/></svg>',
+    full: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
     x: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
   };
 
   function statusPill() {
     if (S.syncing) return '<span class="pill blue">กำลังส่งข้อมูล…</span>';
     // บิลที่ ERP ไม่รับ ส่งซ้ำกี่ครั้งก็ไม่ผ่าน — ต้องให้เจ้าของร้านดู (เดิมขึ้นแค่ "รอส่ง" เหมือนรอเน็ต)
-    if (S.rejected) return '<span class="pill red">⚠ ERP ไม่รับ ' + S.rejected + ' บิล' + (S.pending > S.rejected ? ' · รอส่ง ' + (S.pending - S.rejected) : '') + ' — ดูที่ ยอด/ส่งข้อมูล</span>';
+    if (S.rejected) return '<span class="pill red">⚠ ERP ไม่รับ ' + S.rejected + ' บิล' + (S.pending > S.rejected ? ' · รอส่ง ' + (S.pending - S.rejected) : '') + ' — ดูที่ สรุปยอดขาย</span>';
     var p = S.pending ? ' · รอส่ง ' + S.pending + ' บิล' : '';
     if (S.online === false) return '<span class="pill warn">' + ICON.off + ' ออฟไลน์' + p + '</span>';
     if (S.needPin || !S.token) return '<span class="pill warn">ต้องใส่ PIN เพื่อส่งข้อมูล' + p + '</span>';
@@ -620,6 +698,7 @@
   function refreshTopOnly() { var el = document.getElementById('pill'); if (el) el.innerHTML = statusPill(); }
 
   function render() {
+    if (S.paying) return;
     var v = S.view, h = '';
     if (v === 'boot') h = '<div class="boot">กำลังเปิด POS…</div>';
     else if (v === 'login') h = viewLogin();
@@ -631,11 +710,12 @@
     else if (v === 'other') h = viewOther();
     else if (v === 'done') h = viewDone();
     else if (v === 'day') h = viewDay();
+    else if (v === 'look') h = viewLook();
     else if (v === 'held') h = viewHeld();
     else if (v === 'guide') h = viewGuide();
     else if (v === 'moved' || v === 'prret') h = viewPrNote();
     else if (v === 'fatal') h = '<div class="page"><h2>เปิด POS ไม่ได้</h2><div class="note">' + esc(S.fatal) + '</div></div>';
-    if (v === 'login' || v === 'events' || v === 'open' || v === 'day' || v === 'guide') h += footBar();
+    if (v === 'login' || v === 'events' || v === 'open' || v === 'day' || v === 'look' || v === 'guide') h += footBar();
     app.innerHTML = '<div class="screen v-' + v + '">' + h + '</div>';
     renderSheet();
     if (v === 'sell' || v === 'open') afterRenderSell();
@@ -654,13 +734,13 @@
   // ---------- คู่มือ (เนื้อหา guide.json — ไฟล์เดียวกับหน้า ERP › POS ออกงาน › คู่มือ · เก็บในเครื่อง เปิดได้แม้ไม่มีเน็ต)
   function footBar() {
     return '<footer class="gbar"><span class="b">คู่มือ</span>' +
-      '<button class="btn' + (S.view === 'guide' && S.guideDoc === 'setup' ? ' pri' : '') + '" data-act="guide" data-doc="setup">คู่มือการตั้งค่า</button>' +
-      '<button class="btn' + (S.view === 'guide' && S.guideDoc === 'use' ? ' pri' : '') + '" data-act="guide" data-doc="use">คู่มือการใช้งาน</button>' +
-      '<span class="grow"></span><span class="small muted">v' + APP_VERSION + '</span></footer>';
+      '<button class="btn' + (S.view === 'guide' && S.guideDoc === 'setup' ? ' pri' : '') + '" data-act="guide" data-doc="setup" aria-label="คู่มือการตั้งค่า" title="คู่มือการตั้งค่า">' + ICON.gear + '<span class="lb">คู่มือการตั้งค่า</span></button>' +
+      '<button class="btn' + (S.view === 'guide' && S.guideDoc === 'use' ? ' pri' : '') + '" data-act="guide" data-doc="use" aria-label="คู่มือการใช้งาน" title="คู่มือการใช้งาน">' + ICON.book + '<span class="lb">คู่มือการใช้งาน</span></button>' +
+      '<span class="grow"></span>' + fullBtn() + '<span class="small muted">v' + APP_VERSION + '</span></footer>';
   }
   function viewGuide() {
     var g = S.guide && S.guide[S.guideDoc];
-    var back = '<button class="btn" data-act="guideBack">' + ICON.back + ' กลับ</button>';
+    var back = '<button class="btn bk" data-act="guideBack">' + ICON.back + ' กลับ</button>';
     if (!g) return topBar('คู่มือ', '', back) + '<div class="page"><div class="note">ยังโหลดคู่มือไม่ได้ — เปิดแอปตอนมีเน็ตอีกครั้ง</div></div>';
     var toc = g.sections.map(function (sec, i) { return '<button class="chip" data-act="guideJump" data-i="' + i + '">' + esc(sec.h) + '</button>'; }).join('');
     var body = g.sections.map(function (sec, i) {
@@ -704,14 +784,23 @@
 
   // ---------- เลือกงาน
   function viewEvents() {
-    var list = S.events.map(function (e) {
+    // เรียงตามวันเริ่มงาน (งานที่เริ่มก่อนอยู่บน)
+    var cur = S.pack ? S.pack.event : null;
+    function card(e, mine) {
+      var sc = { ACTIVE: 'live', PLANNED: 'blue' }[e.status] || 'warn';
       var st = { ACTIVE: 'กำลังขาย', PLANNED: 'วางแผน', DRAFT: 'ร่าง', PAUSED: 'พักงาน', CLOSING: 'กำลังปิดงาน' }[e.status] || e.status;
-      return '<button class="ev' + (e.id === S.eventId ? ' on' : '') + '" data-act="pickEvent" data-id="' + e.id + '"><span><span class="t">' + esc(e.name) + '</span><span class="muted">' +
-        esc(e.code) + ' · ' + thDate(e.start_date) + ' – ' + thDate(e.end_date) + (e.location ? ' · ' + esc(e.location) : '') + '</span></span>' + (heldHere(e.id).length ? '<span class="pill warn">บิลพัก ' + heldHere(e.id).length + ' ใบ</span>' : '') + '<span class="pill blue">' + esc(st) + '</span></button>';
-    }).join('');
-    return topBar('เลือกงาน Event ที่จะขาย', 'งานที่ยังไม่ปิดจาก ERP', S.pack ? '<button class="btn" data-act="go" data-v="sell">กลับหน้าขาย</button>' : '') +
-      '<div class="page"><div class="row"><div class="grow muted">แตะงานเพื่อโหลดเมนู/ราคาของงานนั้นเก็บในเครื่อง</div><button class="btn" data-act="reloadEvents">โหลดรายชื่องานใหม่</button></div>' +
-      '<div class="list">' + (list || '<div class="empty">ไม่มีงานที่ยังไม่ปิด (หรือยังไม่มีเน็ต)</div>') + '</div></div>';
+      var hn = heldHere(e.id).length, left = mine ? S.cart.length : S.carts[e.id];
+      return '<section class="ev' + (mine ? ' on' : '') + '"><span class="ev-m"><span class="t">' + esc(e.name) + '</span><span class="d">' + ICON.cal + thDate(e.start_date) + ' – ' + thDate(e.end_date) + '</span><span class="l' + (e.location ? '' : ' no') + '">' + ICON.pin + (e.location ? esc(e.location) : 'ยังไม่ได้ระบุสถานที่') + '</span></span>' +
+        '<span class="ev-s"><span class="pill ' + sc + '">' + esc(st) + '</span>' + (left ? '<span class="pill warn">มีรายการค้างยังไม่จ่าย</span>' : '') + (hn ? '<span class="pill warn">บิลพัก ' + hn + ' ใบ</span>' : '') + '<span class="c">' + esc(e.code) + '</span></span>' +
+        '<span class="ev-b">' + (mine ? '<button class="btn pri" data-act="go" data-v="sell">กลับไปขายต่อ</button>'
+          : (cur ? '<button class="btn out" data-act="look" data-id="' + e.id + '">' + ICON.eye + 'ดูยอด</button>' : '') + '<button class="btn' + (cur ? '' : ' pri') + '" data-act="pickEvent" data-id="' + e.id + '">' + (cur ? 'ย้ายมาขาย' : 'เลือกงานนี้') + '</button>') + '</span></section>';
+    }
+    // เรียงตามวันเริ่มงาน (งานที่เริ่มก่อนอยู่บน) · งานที่เครื่องนี้ขายอยู่แยกไว้บนสุด
+    var list = S.events.filter(function (e) { return !cur || e.id !== cur.id; }).sort(function (a, b) { return String(a.start_date || '9').localeCompare(String(b.start_date || '9')) || a.id - b.id; }).map(function (e) { return card(e, false); }).join('');
+    return topBar('เลือกงาน', 'งานที่ยังไม่ปิดจาก ERP', cur ? '<button class="btn bk" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>' : '') +
+      '<div class="page">' + (cur ? '<div class="evh">งานที่เครื่องนี้ขายอยู่</div>' + card(S.events.filter(function (e) { return e.id === cur.id; })[0] || cur, true) : '') +
+      '<div class="row"><div class="grow evh">' + (cur ? 'งานอื่น' : 'แตะงานที่จะขาย') + '</div><button class="btn" data-act="reloadEvents">โหลดรายชื่องานใหม่</button></div>' +
+      '<div class="list">' + (list || '<div class="empty">ไม่มีงาน' + (cur ? 'อื่น' : '') + 'ที่ยังไม่ปิด (หรือยังไม่มีเน็ต)</div>') + '</div></div>';
   }
 
   // ---------- เปิดร้าน
@@ -719,20 +808,22 @@
     var p = S.pack, e = p.event;
     var ch = p.channels.map(function (c) { return c.name; }).join(', ');
     var noPP = p.channels.some(function (c) { return c.kind === 'PROMPTPAY'; }) && ppMode(p.promptpay) === 'NONE';
-    return topBar(e.name, e.code + ' · ' + thDate(e.start_date) + ' – ' + thDate(e.end_date), '<button class="btn" data-act="go" data-v="events">เปลี่ยนงาน</button>') +
-      '<div class="page">' + updateBanner() + rangeNote(today()) + (heldHere().length ? '<div class="note row wrap"><span class="grow">มีบิลพักรอรับเงิน <b>' + heldHere().length + ' ใบ · ฿' + money(heldSum(heldHere())) + '</b></span><button class="btn" data-act="go" data-v="held">ดูบิลพัก</button></div>' : '') + '<div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
-      '<table class="t"><tr><td class="muted">เมนูที่เปิดขาย</td><td class="n b">' + p.menus.length + ' เมนู · ' + p.categories.length + ' หมวด</td></tr>' +
-      '<tr><td class="muted">ท็อปปิ้ง</td><td class="n b">' + p.topping_groups.reduce(function (s, g) { return s + g.toppings.length; }, 0) + ' รายการ</td></tr>' +
-      '<tr><td class="muted">โปรโมชั่นของงานนี้</td><td class="n b">' + p.promotions.length + ' โปร</td></tr>' +
-      '<tr><td class="muted">ช่องทางชำระ</td><td class="n b">' + esc(ch) + '</td></tr>' +
-      '<tr><td class="muted">PromptPay</td><td class="n b">' + esc(ppMode(p.promptpay) === 'NUMBER' ? 'เลข ' + p.promptpay.id + ' (' + p.promptpay.name + ') · QR มียอดในตัว'
-        : ppMode(p.promptpay) === 'IMAGE' ? 'รูป QR ของร้าน · ลูกค้าพิมพ์ยอดเอง' : '— ยังไม่ตั้ง —') + '</td></tr>' +
-      '<tr><td class="muted">เมนู/ราคาล่าสุด</td><td class="n b">' + esc(thDate(p.generated_at) + ' ' + hhmm(p.generated_at)) + '</td></tr></table></div>' +
+    var at = p.loaded_at || p.generated_at;   // เวลาที่เครื่องนี้โหลด (เมนูที่โหลดก่อนรุ่นนี้ไม่มี ใช้เวลาที่ ERP สร้างชุดข้อมูล)
+    function row(k, v, sub, c) { return '<tr><td>' + k + '</td><td class="' + c + '"><b>' + esc(v) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</td></tr>'; }
+    return topBar(e.name, e.code + ' · ' + thDate(e.start_date) + ' – ' + thDate(e.end_date), '<button class="btn bk" data-act="go" data-v="events">' + ICON.menu + ' เปลี่ยนงาน</button>') +
+      '<div class="page">' + updateBanner() + rangeNote(today()) + (heldHere().length ? '<div class="note row wrap"><span class="grow">มีบิลพักรอรับเงิน <b>' + heldHere().length + ' ใบ · ' + money(heldSum(heldHere())) + ' บาท</b></span><button class="btn" data-act="go" data-v="held">ดูบิลพัก</button></div>' : '') + '<div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
+      '<table class="t rd">' +
+      row('เมนูที่เปิดขาย', p.menus.length + ' เมนู', p.categories.length + ' หมวด', p.menus.length ? 'c-blue' : 'c-warn') +
+      row('ท็อปปิ้ง', p.topping_groups.reduce(function (s, g) { return s + g.toppings.length; }, 0) + ' รายการ', '', 'c-blue') +
+      row('โปรโมชั่นของงานนี้', p.promotions.length + ' โปร', '', p.promotions.length ? 'c-red' : 'c-off') +
+      row('ช่องทางชำระ', ch || 'ยังไม่ได้เลือก', '', ch ? 'c-green' : 'c-warn') +
+      (ppMode(p.promptpay) === 'NUMBER' ? row('PromptPay', 'เลข ' + p.promptpay.id, p.promptpay.name + ' · QR มียอดในตัว', 'c-green')
+        : ppMode(p.promptpay) === 'IMAGE' ? row('PromptPay', 'รูป QR ของร้าน', 'ลูกค้าพิมพ์ยอดเอง', 'c-green') : row('PromptPay', 'ยังไม่ได้ตั้ง', '', 'c-warn')) +
+      row('เครื่องนี้โหลดล่าสุด', thDate(at) || 'ยังไม่มีข้อมูล', at ? hhmm(at) + ' น.' : '', 'c-gold') + '</table></div>' +
       '<div class="card" style="display:flex;flex-direction:column;gap:12px">' +
       (noPP ? '<div class="note">ยังไม่ได้ตั้งเลขพร้อมเพย์หรือรูป QR ใน ERP — ปุ่ม PromptPay จะแสดง QR ไม่ได้</div>' : '') +
-      '<div class="note">เมนูและราคาเก็บไว้ในเครื่องแล้ว ขายต่อได้แม้เน็ตหลุด · ถ้าเจ้าของร้านแก้ราคาใน ERP ให้กด "โหลดเมนู/ราคาใหม่" ตอนมีเน็ตก่อนเปิดร้าน</div>' +
-      '<button class="btn" data-act="reloadPack">โหลดเมนู/ราคาใหม่จาก ERP</button>' +
-      '<div class="muted" id="qnext">คิวถัดไปของวันนี้: …</div>' +
+      '<div class="note">เมนูและราคาเก็บไว้ในเครื่องแล้ว ขายต่อได้แม้เน็ตหลุด · ถ้าเจ้าของร้านแก้ราคาใน ERP ให้กด "โหลดข้อมูลจากส่วนกลาง" ตอนมีเน็ตก่อนเปิดร้าน</div>' +
+      loadBtn('btn', DV_ICON.reload, 'โหลดข้อมูลจากส่วนกลาง', 'กำลังโหลดข้อมูลจากส่วนกลาง…') +
       '<button class="btn pri xl" data-act="go" data-v="sell">เปิดร้าน · เริ่มขาย</button></div></div></div>';
   }
 
@@ -744,16 +835,17 @@
         return '<button class="chip' + (String(S.cat) === String(c.id) ? ' on' : '') + '" data-act="cat" data-id="' + c.id + '">' + esc(c.name) + '</button>';
       }).join('');
     // มีรูปเมนูอย่างน้อย 1 รายการ → การ์ดแบบมีรูปทั้งหมด (เมนูที่ไม่มีรูปแสดงตัวอักษรแรกแทน ให้การ์ดเท่ากัน)
+    var inBill = {}; S.cart.forEach(function (l) { inBill[l.menu_id] = 1; });   // เมนูที่อยู่ในบิลแล้ว → ขอบแดงเลือดหมู
     var withImg = p.menus.some(function (m) { return m.image; });
     var menus = p.menus.filter(function (m) { return S.cat === 'ALL' || String(m.category_id) === String(S.cat); })
       .sort(function (a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name, 'th'); })
       .map(function (m) {
         var pic = !withImg ? '' : '<span class="mimg">' + (m.image ? fitImg(m.image) : '<span class="ph">' + esc(Array.from(m.name)[0] || '') + '</span>') + '</span>';
-        return '<button class="mcard' + (withImg ? ' has-img' : '') + '" data-act="add" data-id="' + m.id + '">' + pic + '<span class="mbody"><span class="n">' + esc(m.name) + '</span><span class="p"><b>฿' + money(m.price) + '</b><span>' + (menuGroups(m).length ? 'มีท็อปปิ้ง' : '') + '</span></span></span></button>';
+        return '<button class="mcard' + (withImg ? ' has-img' : '') + (inBill[m.id] ? ' in' : '') + '" data-act="add" data-id="' + m.id + '">' + pic + '<span class="mbody"><span class="n">' + esc(m.name) + '</span><span class="p"><b>' + money(m.price) + '</b><span>' + (menuGroups(m).length ? 'มีท็อปปิ้ง' : '') + '</span></span></span></button>';
       }).join('');
     var lines = S.cart.map(function (l, i) {
       var m = S.menuById[l.menu_id], hasTop = menuGroups(m).length > 0;
-      return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">฿' + money(l.unit_price) +
+      return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">' + money(l.unit_price) +
         (l.toppings.length ? ' + ' + esc(l.toppings.map(function (x) { return x.name + ' ' + money(x.price); }).join(', ')) : '') + '</div>' +
         '<div class="lacts">' + (hasTop ? '<a href="#" data-act="editTop" data-i="' + i + '" class="small b">' + (l.toppings.length ? 'แก้ท็อปปิ้ง' : '+ ท็อปปิ้ง') + '</a>' : '') +
         (l.note ? '' : '<a href="#" data-act="note" data-i="' + i + '" class="small b addnote">+ หมายเหตุ</a>') + '</div></div>' +
@@ -767,19 +859,19 @@
     }).join('');
     var hl = heldHere(), h = S.hold;
     return topBar(p.event.name, p.event.code + ' · วันที่ ' + thDate(today()) + (outOfRange(today()) ? ' · ⚠ นอกช่วงวันงาน' : ''),
-      '<div class="q-next"><div class="sub">คิวถัดไป</div><b id="qn">…</b></div><button class="btn" data-act="go" data-v="day">' + ICON.menu + ' ยอด/ส่งข้อมูล</button>') +
+      '<div class="q-next"><div class="sub">คิวถัดไป</div><b id="qn">…</b></div><button class="btn bk sum" data-act="go" data-v="day" aria-label="สรุปยอดขาย" title="สรุปยอดขาย">' + ICON.chart + '<span class="lb">สรุปยอดขาย</span></button>') +
       '<div class="sell"><main class="menu-side"><div class="cats">' + cats + '</div><div class="grid">' + (menus || '<div class="empty">ไม่มีเมนูในหมวดนี้</div>') + '</div></main>' +
       '<aside class="cart"><div class="cart-head"><h2>' + (h ? 'บิลพัก คิว ' + h.queue_no : 'บิลปัจจุบัน') + '</h2><div class="row"><button class="btn hold-b" data-act="hold"' + (S.cart.length ? '' : ' disabled') + '>' + (h ? 'พักต่อ' : 'พักบิล') + '</button>' +
       (h ? '<button class="btn danger" data-act="holdCancel" data-u="' + h.uuid + '">ยกเลิก</button>' : '<button class="btn danger" data-act="clear"' + (S.cart.length ? '' : ' disabled') + '>ล้างบิล</button>') + '</div></div>' +
       (h ? '<div class="hold-on">กำลังเปิดบิลพัก' + (h.name ? ' · <b>' + esc(h.name) + '</b>' : '') + '</div>' : '') +
-      (hl.length ? '<button class="hold-strip" data-act="go" data-v="held"><span>บิลพัก รอรับเงิน <b>' + hl.length + ' ใบ</b></span><span>฿' + money(heldSum(hl)) + ' ›</span></button>' : '') +
+      (hl.length ? '<button class="hold-strip" data-act="go" data-v="held"><span>บิลพัก รอรับเงิน <b>' + hl.length + ' ใบ</b></span><span>' + money(heldSum(hl)) + ' ›</span></button>' : '') +
       '<div class="lines">' + (lines || '<div class="empty">แตะเมนูเพื่อเพิ่มลงบิล</div>') + '</div>' +
       '<div class="foot"><div class="r"><span class="muted">รวมรายการ</span><span>' + money(t.sub) + '</span></div>' + promos +
       '<div class="r" style="align-items:center"><button class="btn" style="height:40px;border-style:dashed" data-act="disc"' + (S.cart.length ? '' : ' disabled') + '>' +
       (t.billAmt > 0 ? esc(t.billLabel) : '+ ส่วนลดท้ายบิล') + '</button><span class="promo">' + (t.billAmt > 0 ? '−' + money(t.billAmt) : '') + '</span></div>' +
-      '<div class="grand"><span class="b">ยอดชำระ</span><b>฿' + money(t.total) + '</b></div><div class="paybtns">' + (pay || '<div class="small muted">ยังไม่ได้เลือกช่องทางชำระใน ERP (ตั้งค่า POS)</div>') + '</div></div></aside></div>';
+      '<div class="grand"><span class="b">ยอดชำระ</span><b>' + money(t.total) + '</b></div><div class="paybtns">' + (pay || '<div class="small muted">ยังไม่ได้เลือกช่องทางชำระใน ERP (ตั้งค่า POS)</div>') + '</div></div></aside></div>';
   }
-  function afterRenderSell() { nextQueue().then(function (q) { var el = document.getElementById('qn') || document.getElementById('qnext'); if (el) el.textContent = el.id === 'qn' ? q : 'คิวถัดไปของวันนี้: ' + q + ' (เริ่ม 1 ทุกวัน)'; }); }
+  function afterRenderSell() { nextQueue().then(function (q) { var el = document.getElementById('qn'); if (el) el.textContent = q; }); }
 
   function addMenu(id) {
     var m = S.menuById[id]; if (!m) return;
@@ -794,23 +886,23 @@
     function total() { var add = 0; all.forEach(function (t) { if (st.sel[t.id]) add += t.price; }); return { add: add, sum: r2((m.price + add) * st.qty) }; }
     function optBtn(t) {
       return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : '') + '" data-tp="sel" data-id="' + t.id + '">' +
-        (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="grow">' + esc(t.name) + '</span><b>+฿' + money(t.price) + '</b></button>';
+        (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="otx"><span class="onm">' + esc(t.name) + '</span><b>+' + money(t.price) + '</b></span></button>';
     }
     function draw() {
       var tt = total(), box = document.getElementById('tp-body');
       if (!box) return;
-      box.innerHTML = '<div class="tp-sub">ราคา ฿' + money(m.price) + (gs.length === 1 ? ' · ' + esc(gs[0].name) : '') + ' (เลือกได้หลายอย่าง)</div>' +
+      box.innerHTML = '<div class="tp-sub">ราคา ' + money(m.price) + (gs.length === 1 ? ' · ' + esc(gs[0].name) : '') + ' (เลือกได้หลายอย่าง)</div>' +
         gs.map(function (g) {
           return (gs.length > 1 ? '<div class="tp-gh">' + esc(g.name) + '</div>' : '') + '<div class="opts">' + g.toppings.map(optBtn).join('') + '</div>';
         }).join('') +
         '<div class="tp-qty"><span class="b">จำนวน</span><div class="qty"><button type="button" data-tp="qty" data-d="-1" aria-label="ลด">−</button><span>' + st.qty +
         '</span><button type="button" data-tp="qty" data-d="1" aria-label="เพิ่ม">+</button></div></div>' +
-        '<div class="note ok">(' + money(m.price) + ' + ท็อปปิ้ง ' + money(tt.add) + ') × ' + st.qty + ' = ฿' + money(tt.sum) + '</div>';
-      var b = Swal.getConfirmButton(); if (b) b.textContent = (editIdx >= 0 ? 'บันทึก' : 'ใส่บิล') + ' ฿' + money(tt.sum);
+        '<div class="note ok">(' + money(m.price) + ' + ท็อปปิ้ง ' + money(tt.add) + ') × ' + st.qty + ' = ' + money(tt.sum) + '</div>';
+      var b = Swal.getConfirmButton(); if (b) b.textContent = (editIdx >= 0 ? 'บันทึก' : 'ใส่บิล') + ' ' + money(tt.sum);
     }
     SW.fire({
       title: esc(m.name), html: (m.image ? fitImg(m.image, 'tp-img') : '') + '<div id="tp-body"></div>',
-      width: 640, showCancelButton: true, confirmButtonText: 'ใส่บิล',
+      width: 720, showCancelButton: true, confirmButtonText: 'ใส่บิล',
       didOpen: function (popup) {
         draw();
         popup.addEventListener('click', function (e) {
@@ -872,7 +964,7 @@
     }
     SW.fire({
       title: 'ส่วนลดท้ายบิล', width: 560,
-      html: '<div class="tp-sub">ยอดหลังโปรโมชั่น ฿' + money(base) + '</div>' +
+      html: '<div class="tp-sub">ยอดหลังโปรโมชั่น ' + money(base) + ' บาท</div>' +
         '<div class="row" style="justify-content:center;margin:10px 0"><button type="button" class="chip" data-dm="AMOUNT">ลดเป็นบาท</button><button type="button" class="chip" data-dm="PERCENT">ลดเป็น %</button></div>' +
         '<label class="field"><span class="small muted" id="discLbl"></span><input id="discVal" inputmode="decimal" value="' + esc(S.disc ? S.disc.value : '') + '"></label>' +
         '<label class="field" style="margin-top:10px"><span class="small muted">เหตุผล (จำเป็น)</span><select id="discReason">' + reasons + '</select></label>',
@@ -886,7 +978,7 @@
         var reason = document.getElementById('discReason').value || '';
         if (!(val > 0)) { Swal.showValidationMessage('กรอกจำนวนส่วนลด'); return false; }
         if (mode === 'PERCENT' && val > 100) { Swal.showValidationMessage('ส่วนลดเกิน 100%'); return false; }
-        if (mode === 'AMOUNT' && val > base) { Swal.showValidationMessage('ส่วนลดมากกว่ายอด (฿' + money(base) + ')'); return false; }
+        if (mode === 'AMOUNT' && val > base) { Swal.showValidationMessage('ส่วนลดมากกว่ายอด (' + money(base) + ' บาท)'); return false; }
         if (!reason) { Swal.showValidationMessage('เลือกเหตุผลของส่วนลด'); return false; }
         return { mode: mode, value: r2(val), reason: reason };
       }
@@ -897,7 +989,7 @@
   }
   function voidPopup(b) {
     SW.fire({
-      icon: 'warning', title: 'ยกเลิกบิลคิว ' + b.queue_no + ' (฿' + money(b.total) + ')', width: 560,
+      icon: 'warning', title: 'ยกเลิกบิลคิว ' + b.queue_no + ' (' + money(b.total) + ' บาท)', width: 560,
       html: '<div class="note" style="text-align:left">บิลที่ยกเลิกไม่นับยอด และส่งการยกเลิกเข้า ERP (ถ้าวันนั้นยืนยันยอดไปแล้ว ERP จะแจ้งให้ผู้จัดการแก้)</div>' +
         '<label class="field" style="margin-top:10px"><span class="small muted">เหตุผล</span><select id="voidReason"><option>ลูกค้ายกเลิก</option><option>กดผิด/คีย์ผิด</option><option>ทำสินค้าไม่ได้/ของหมด</option><option>อื่นๆ</option></select></label>' +
         '<label class="field" style="margin-top:10px"><span class="small muted">รายละเอียดเพิ่มเติม</span><input id="voidNote" maxlength="120"></label>',
@@ -934,7 +1026,7 @@
     if (!discounts.length) return '';
     return '<div class="disc-notes"><div class="b">ส่วนลดในบิลนี้</div>' + discounts.map(function (d) { return '<div><span>' + esc(d.label) + '</span><span>−' + money(d.amount) + ' บาท</span></div>'; }).join('') + '</div>';
   }
-  // ---------- รับเงินสด (10/12/2026 ปรับให้ทอนง่าย): กดแบงก์ที่ลูกค้าให้ (บวกต่อกันได้) · ยอดที่รับบ่อย · แป้นตัวเลข · เงินทอนตัวใหญ่ + แยกแบงก์/เหรียญ
+  // ---------- รับเงินสด (10/12/2026 ปรับให้ทอนง่าย): ยอดที่รับบ่อย · แป้นตัวเลข · เงินทอนตัวใหญ่ + แยกแบงก์/เหรียญ
   var NOTES = [1000, 500, 100, 50, 20], COINS = [10, 5, 2, 1];
   function changeParts(n) {
     var baht = Math.floor(n + 1e-9), out = [];
@@ -943,57 +1035,57 @@
   }
   // ---------- รับเงินสด (11/12/2026 ออกแบบใหม่เพื่อลดความผิดพลาด)
   // หลัก: ① รับเงิน → ② ตรวจยอด → ③ ยืนยัน · ปุ่มกรอกเงินเป็นสีกลาง (ไม่แย่งสายตา) · สีมีความหมาย: เขียว = ครบ/ทอนได้, เหลืองอำพัน = ยังขาด
-  // เริ่มที่ 0 ทุกครั้ง (ไม่ใส่ยอดพอดีให้เอง กันกดยืนยันทั้งที่ยังไม่ได้รับเงิน) · บอกว่ากดแบงก์อะไรไปกี่ใบ · ปุ่มยืนยันกดได้เมื่อเงินครบเท่านั้น
+  // เริ่มที่ 0 ทุกครั้ง (ไม่ใส่ยอดพอดีให้เอง กันกดยืนยันทั้งที่ยังไม่ได้รับเงิน) · ปุ่มยืนยันกดได้เมื่อเงินครบเท่านั้น
   function viewCash() {
-    var t = totals(), recv = S.pay.recv, ok = recv >= t.total - 0.001 && recv > 0, change = r2(recv - t.total), adds = S.pay.adds || {};
+    var t = totals(), recv = S.pay.recv, ok = recv >= t.total - 0.001 && recv > 0, change = r2(recv - t.total);
     var opts = [t.total];
     [20, 50, 100, 500, 1000].forEach(function (v) { var x = Math.ceil(t.total / v) * v; if (x > t.total && opts.indexOf(x) < 0) opts.push(x); });
     opts = opts.slice(0, 4);
     var quick = opts.map(function (v, i) { return '<button class="qk' + (i === 0 ? ' exact' : '') + (S.pay.mode === 'quick' && recv === v ? ' on' : '') + '" data-act="cashQuick" data-v="' + v + '">' + (i === 0 ? '<small>พอดี</small>' : '') + money(v) + '</button>'; }).join('');
-    var badge = function (v) { return adds[v] ? '<span class="cnt">×' + adds[v] + '</span>' : ''; };
-    var notes = NOTES.map(function (v) { return '<button class="bank d' + v + (adds[v] ? ' used' : '') + '" data-act="cashAdd" data-v="' + v + '">' + badge(v) + money(v) + '</button>'; }).join('');
-    var coins = COINS.map(function (v) { return '<button class="coin c' + v + (adds[v] ? ' used' : '') + '" data-act="cashAdd" data-v="' + v + '">' + badge(v) + v + '</button>'; }).join('');
-    var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button data-act="cashKey" data-k="' + k + '"' + (k === '⌫' ? ' aria-label="ลบ"' : '') + '>' + k + '</button>'; }).join('');
-    var how = S.pay.mode === 'add' ? Object.keys(adds).map(Number).sort(function (a, b) { return b - a; }).map(function (v) { return money(v) + (adds[v] > 1 ? '×' + adds[v] : ''); }).join(' + ')
-      : S.pay.mode === 'quick' ? 'แตะยอด' : S.pay.mode === 'key' ? 'พิมพ์ยอด' : '';
+    var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'ล้าง', '0', '⌫'].map(function (k) { return '<button data-act="cashKey" data-k="' + k + '"' + (k === '⌫' ? ' aria-label="ลบ"' : k === 'ล้าง' ? ' class="kclr" aria-label="ล้างยอดเงิน"' : '') + '>' + k + '</button>'; }).join('');
+    var how = S.pay.mode === 'quick' ? 'แตะยอด' : S.pay.mode === 'key' ? 'พิมพ์ยอด' : '';
     var step1 = !ok;
-    return topBar('รับเงินสด', S.pack.event.name, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับไปแก้บิล</button>') +
+    return topBar('รับเงินสด', S.pack.event.name, '<button class="btn bk" data-act="go" data-v="sell">' + ICON.back + ' กลับไปแก้บิล</button>') +
       '<div class="pay cashpay v2"><section class="cash-left step' + (step1 ? ' active' : '') + '">' +
-        '<div class="sh"><span class="no">1</span><b>รับเงินจากลูกค้า</b><span class="muted">กดแบงก์/เหรียญตามที่ได้รับ (กดซ้ำ = เพิ่มอีกใบ)</span></div>' +
-        '<div class="banks">' + notes + '</div><div class="coins">' + coins + '</div>' +
-        '<div class="sub2"><span>หรือแตะยอดที่รับมา</span></div><div class="quick">' + quick + '</div>' +
+        '<div class="sh"><span class="no">1</span><b>รับเงินจากลูกค้า</b></div>' +
+        '<div class="sub2"><span>แตะยอดที่รับมา</span></div><div class="quick">' + quick + '</div>' +
         '<div class="sub2"><span>หรือพิมพ์ยอด</span></div><div class="keypad">' + keys + '</div>' +
       '</section><aside class="cash-right">' +
         '<div class="sh"><span class="no">2</span><b>ตรวจยอด</b></div>' +
-        '<div class="sumcard"><div class="r due"><span>ยอดชำระ</span><b>฿' + money(t.total) + '</b></div>' +
-          '<div class="r recv' + (recv > 0 ? '' : ' empty') + '"><span>รับมา<small>' + esc(how) + '</small></span><b>฿' + money(recv) + '</b>' +
-          (recv > 0 ? '<button class="clr" data-act="cashKey" data-k="ล้าง">ล้าง</button>' : '') + '</div></div>' +
-        (recv <= 0 ? '<div class="resbox wait"><div class="t">รอรับเงิน</div><div class="h">กดเงินที่ได้รับในขั้นที่ 1</div></div>'
-          : ok ? '<div class="resbox ok"><div class="t">' + (change > 0 ? 'ทอนลูกค้า' : 'รับพอดี ไม่ต้องทอน') + '</div><div class="v">฿' + money(change) + '</div></div>'
-          : '<div class="resbox short"><div class="t">⚠ เงินยังไม่ครบ ขาดอีก</div><div class="v">฿' + money(t.total - recv) + '</div></div>') +
+        '<div class="sumcard"><div class="r due"><span>ยอดชำระ</span><b>' + money(t.total) + '</b></div>' +
+          '<div class="r recv' + (recv > 0 ? '' : ' empty') + '"><span>รับมา<small>' + esc(how) + '</small></span><b>' + money(recv) + '</b>' +
+          '</div></div>' +
+        (recv <= 0 ? '<div class="resbox wait"><div class="t">รอรับเงิน</div><div class="h">แตะหรือพิมพ์ยอดในขั้นที่ 1</div></div>'
+          : ok ? '<div class="resbox ok"><div class="t">' + (change > 0 ? 'ทอนลูกค้า (บาท)' : 'รับพอดี ไม่ต้องทอน') + '</div><div class="v">' + money(change) + '</div></div>'
+          : '<div class="resbox short"><div class="t">⚠ เงินยังไม่ครบ ขาดอีก (บาท)</div><div class="v">' + money(t.total - recv) + '</div></div>') +
         discNotes(t.discounts) + '<div class="grow"></div>' +
         '<div class="sh"><span class="no">3</span><b>ยืนยัน</b></div>' +
         '<button class="btn xl gobtn' + (ok ? ' ready' : '') + '" data-act="payOk"' + (ok ? '' : ' disabled') + '>' +
-          (ok ? (change > 0 ? 'ทอน ฿' + money(change) + ' แล้ว · ยืนยัน' : 'ยืนยันรับเงิน') : 'รับเงินให้ครบก่อน') + '</button>' +
+          (ok ? (change > 0 ? 'ทอนแล้ว · ยืนยัน' : 'ยืนยันรับเงิน') : 'รับเงินให้ครบก่อน') + '</button>' +
       '</aside></div>';
   }
   function viewQr() {
     var t = totals(), pp = S.pack.promptpay, mode = ppMode(pp);
-    if (mode === 'NONE') return topBar('PromptPay', S.pack.event.name, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับ</button>') +
-      '<div class="page"><div class="note">ยังไม่ได้ตั้งเลขพร้อมเพย์หรือรูป QR — เจ้าของร้านตั้งที่ ERP › อีเวนต์ › POS ออกงาน › ตั้งค่า แล้วกด "โหลดเมนู/ราคาใหม่"</div></div>';
+    S.pay.qr = null;
+    // ยังไม่ได้ตั้งเลข/รูป → บอกวิธีตั้ง แต่ยังรับเงินได้ (เช่น ลูกค้าโอนจากป้าย QR หน้าร้าน)
+    if (mode === 'NONE') return viewOther('<div class="note">ยังไม่ได้ตั้งเลขพร้อมเพย์หรือรูป QR — เจ้าของร้านตั้งที่ ERP › อีเวนต์ › POS ออกงาน › ตั้งค่า แล้วกด "โหลดข้อมูลจากส่วนกลาง"</div>');
     if (mode === 'IMAGE') {
       // รูป QR ร้าน (Thai QR ของธนาคาร) ไม่มียอดในตัว — แสดงยอดตัวใหญ่ให้ลูกค้าพิมพ์เอง
       return '<div class="pay-qr"><div class="pp-brand"><span>PromptPay</span> สแกนแล้วพิมพ์ยอด</div>' +
         '<button class="qrimg" data-act="qrZoom" aria-label="ขยาย QR"><img src="' + esc(pp.image || '') + '" alt="QR ของร้าน"></button><div class="small muted">แตะรูปเพื่อขยาย</div>' +
-        '<div class="amt-ask">ลูกค้ากรุณาพิมพ์ยอด</div><div class="big-amt">฿' + money(t.total) + '</div>' + discNotes(t.discounts) +
+        '<div class="amt-ask">ลูกค้ากรุณาพิมพ์ยอด</div><div class="big-amt">' + money(t.total) + ' <small>บาท</small></div>' + discNotes(t.discounts) +
         '<div class="grow"></div><div class="row" style="width:100%;max-width:760px"><button class="btn lg" style="width:200px" data-act="go" data-v="sell">กลับไปแก้บิล</button>' +
         '<button class="btn pri lg grow" data-act="payOk">เห็น SMS เงินเข้า ยอดตรงแล้ว · ยืนยันรับเงิน</button></div>' +
-        '<div class="small muted">ปุ่มสำหรับพนักงาน — QR นี้ลูกค้าพิมพ์ยอดเอง ตรวจยอดใน SMS ให้ตรง ฿' + money(t.total) + ' ก่อนกด</div></div>';
+        '<div class="small muted">ปุ่มสำหรับพนักงาน — QR นี้ลูกค้าพิมพ์ยอดเอง ตรวจยอดใน SMS ให้ตรง ' + money(t.total) + ' บาท ก่อนกด</div></div>';
     }
     var svg = '';
-    try { svg = qrSvg(promptPayPayload(pp.type, pp.id, t.total)); } catch (e) { svg = '<div class="note">สร้าง QR ไม่ได้: ' + esc(e.message) + '</div>'; }
+    try {
+      var text = promptPayPayload(pp.type, pp.id, t.total);
+      svg = qrSvg(text);
+      if (t.total > 0) S.pay.qr = { text: text, name: pp.name, id: maskPP(pp.id) };   // เก็บกับบิลตอนยืนยันรับเงิน = QR เดียวกับที่ลูกค้าเห็น
+    } catch (e) { svg = '<div class="note">สร้าง QR ไม่ได้: ' + esc(e.message) + '</div>'; }
     return '<div class="pay-qr"><div class="pp-brand"><span>PromptPay</span> สแกนเพื่อจ่าย</div><div class="qrbox">' + svg + '</div>' +
-      '<div class="big-amt">฿' + money(t.total) + '</div><div class="muted" style="font-size:18px">' + esc(pp.name) + ' · พร้อมเพย์ ' + esc(maskPP(pp.id)) + '</div>' + discNotes(t.discounts) +
+      '<div class="big-amt">' + money(t.total) + ' <small>บาท</small></div><div class="muted" style="font-size:18px">' + esc(pp.name) + ' · พร้อมเพย์ ' + esc(maskPP(pp.id)) + '</div>' + discNotes(t.discounts) +
       '<div class="grow"></div><div class="row" style="width:100%;max-width:760px"><button class="btn lg" style="width:200px" data-act="go" data-v="sell">กลับไปแก้บิล</button>' +
       '<button class="btn pri lg grow" data-act="payOk">เห็น SMS เงินเข้าแล้ว · ยืนยันรับเงิน</button></div>' +
       '<div class="small muted">ปุ่มสำหรับพนักงาน — ตรวจยอดจาก SMS เงินเข้าก่อนกด</div></div>';
@@ -1001,16 +1093,23 @@
   /** วิธี PromptPay ของแพ็ก: NUMBER / IMAGE / NONE (แพ็กเก่าไม่มี mode → ดูจากเลข) */
   function ppMode(pp) { return pp ? (pp.mode || (pp.id ? 'NUMBER' : 'NONE')) : 'NONE'; }
   function maskPP(id) { id = String(id); return id.length === 10 ? id.slice(0, 3) + '-xxx-' + id.slice(6) : id.slice(0, 1) + '-xxxx-xxxxx-' + id.slice(-3); }
-  function viewOther() {
+  /** เปิด QR เดิมของบิลที่รับเงินแล้ว (หน้าสรุปยอดขาย › ปุ่ม QR) */
+  function qrHistory(b) {
+    return SW.fire({ title: 'QR ของคิว ' + b.queue_no, showConfirmButton: false, showCloseButton: true, customClass: { popup: 'gd-swal qrhist' },
+      html: '<div class="qrbox">' + qrSvg(b.qr.text) + '</div><div class="big-amt">' + money(b.total) + ' <small>บาท</small></div>' +
+        '<div class="muted">' + esc(b.qr.name) + ' · พร้อมเพย์ ' + esc(b.qr.id) + '<br>' + esc(thDate(b.sold_at)) + ' ' + hhmm(b.sold_at) + '</div>' +
+        '<div class="note">บิลนี้กดยืนยันรับเงินแล้ว ถ้าลูกค้าสแกนจ่ายอีก เงินจะเข้าซ้ำ</div>' });
+  }
+  function viewOther(note) {
     var t = totals(), c = S.pay.channel;
-    return topBar('รับชำระ: ' + c.name, S.pack.event.name, '<button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับไปแก้บิล</button>') +
-      '<div class="done"><div class="muted" style="font-size:22px">ยอดชำระ</div><div class="big-amt">฿' + money(t.total) + '</div>' + discNotes(t.discounts) +
+    return topBar('รับชำระ: ' + c.name, S.pack.event.name, '<button class="btn bk" data-act="go" data-v="sell">' + ICON.back + ' กลับไปแก้บิล</button>') +
+      '<div class="done"><div class="muted" style="font-size:22px">ยอดชำระ</div><div class="big-amt">' + money(t.total) + ' <small>บาท</small></div>' + discNotes(t.discounts) + (note || '') +
       '<button class="btn pri xl" style="min-width:360px;margin-top:16px" data-act="payOk">ได้รับเงินแล้ว · ยืนยัน</button></div>';
   }
   function viewDone() {
     var b = S.done, held = isHeld(b), pr = prKindsOf(b).length > 0, back = S.doneFrom === 'day' || S.doneFrom === 'held';
-    var h = '<div class="done"><div style="font-size:22px;color:var(--' + (held ? 'orange' : 'teal') + ');font-weight:600">' + (held ? 'พักบิลแล้ว · ยังไม่จ่าย ฿' + money(b.total) + (b.hold.name ? ' · ' + esc(b.hold.name) : '') : 'ชำระแล้ว ฿' + money(b.total) + ' · ' + esc(b.channel_name) +
-      (b.change ? ' · ทอน ฿' + money(b.change) : '')) + '</div><div class="muted" style="font-size:28px">หมายเลขคิวของคุณ</div><div class="qnum">' + b.queue_no + '</div>' +
+    var h = '<div class="done"><div style="font-size:22px;color:var(--' + (held ? 'orange' : 'teal') + ');font-weight:600">' + (held ? 'พักบิลแล้ว · ยังไม่จ่าย ' + money(b.total) + ' บาท' + (b.hold.name ? ' · ' + esc(b.hold.name) : '') : 'ชำระแล้ว ' + money(b.total) + ' บาท · ' + esc(b.channel_name) +
+      (b.change ? ' · ทอน ' + money(b.change) + ' บาท' : '')) + '</div><div class="muted" style="font-size:28px">หมายเลขคิวของคุณ</div><div class="qnum">' + b.queue_no + '</div>' +
       (b.discounts.length ? discNotes(b.discounts) : '') +
       (b.items.some(function (i) { return i.note; }) ? '<div class="done-notes"><div class="b">หมายเหตุในบิลนี้</div>' + b.items.filter(function (i) { return i.note; }).map(function (i) {
         return '<div><b>' + esc(i.name) + ' ×' + i.qty + '</b> <span class="dnote">📝 ' + esc(i.note) + '</span></div>'; }).join('') + '</div>' : '') +
@@ -1068,7 +1167,7 @@
     function u(n) { return Math.round(n * f) + 'px'; }
     function fs(n, more) { return 'font-size:' + u(n) + ';' + (more || ''); }
     function row(a, c, st) { return '<div style="display:flex;justify-content:space-between;' + (st || '') + '"><span style="padding-right:' + u(12) + '">' + esc(a) + '</span><span style="white-space:nowrap">' + esc(c) + '</span></div>'; }
-    var hr = '<div style="border-top:' + u(2) + ' dashed #000;margin:' + u(12) + ' 0"></div>';
+    var hr = '<div style="border-top:' + u(2) + ' dashed #000;margin:' + u(12) + ' 0 ' + u(18) + '"></div>';   // เว้นใต้เส้นให้พอเป็นแถบของตัวเอง ข้อมูลน้อยลง
     var n = wide ? 18 : 16, shop = S.pack.receipt || {}, pcs = b.items.reduce(function (t, i) { return t + i.qty; }, 0), h;
     if (kind === 'k') {
       n = wide ? 20 : 18;
@@ -1087,7 +1186,7 @@
           (shop.address ? '<div style="' + fs(n - 3) + '">' + esc(shop.address).replace(/\r?\n/g, '<br>') + '</div>' : '') +
           (shop.tax_id ? '<div style="' + fs(n - 3) + '">เลขประจำตัวผู้เสียภาษี ' + esc(shop.tax_id) + '</div>' : '') +
           '<div style="' + fs(n - 3) + '">' + esc(S.pack.event.name) + ' · ' + esc(S.pack.event.code) + '</div></div>' +
-        '<div style="text-align:center;border:' + u(3) + ' solid #000;border-radius:' + u(10) + ';padding:' + u(6) + ' 0;margin:' + u(12) + ' 0"><div style="' + fs(n + 2, 'font-weight:600') + '">หมายเลขคิว</div><div style="' + fs(wide ? 110 : 92, 'font-weight:700;line-height:1.1') + '">' + b.queue_no + '</div></div>' +
+        '<div style="text-align:center;border:' + u(3) + ' solid #000;border-radius:' + u(10) + ';padding:' + u(13) + ' 0 ' + u(8) + ';margin:' + u(12) + ' 0"><div style="' + fs(n + 2, 'font-weight:600') + '">หมายเลขคิว</div><div style="' + fs(wide ? 110 : 92, 'font-weight:700;line-height:1.1') + '">' + b.queue_no + '</div></div>' +
         '<div style="text-align:center;margin-bottom:' + u(8) + ';' + fs(n + 4, 'font-weight:700') + '">ใบเสร็จรับเงิน' + (copy ? ' (สำเนา)' : '') + '</div>' +
         '<div style="' + fs(n - 2) + '">' + row('เลขที่', billNo(b)) + row('วันที่', thDate(b.sale_date) + ' ' + hhmm(b.sold_at)) + '</div>' + hr +
         b.items.map(function (i, x) {
@@ -1171,36 +1270,64 @@
   /** canvas → ESC * 33 ทีละแถบ 24 จุด: ปริ้นเตอร์รับครบแถบก่อนแล้วค่อยพิมพ์ กระดาษจึงเดินเต็มระยะแม้บลูทูธช้า
    *  (RP21UB-Y พิมพ์ GS v 0 แล้วภาพหดครึ่งหนึ่งและช่องว่างสั้น ๆ หาย) · ช่องว่างรวมอยู่ในระยะบรรทัดของแถบก่อนหน้า ไม่สั่งเลื่อนแยก */
   function escStripes(cv, head, tail, out) {
-    var w = cv.width, h = cv.height, px = cv.getContext('2d').getImageData(0, 0, w, h).data, y = 0;
-    function dark(x, v) { return v < h && px[(v * w + x) * 4] < 150; }
+    var ls = stripeLines(cv, head, tail, S.pr.sm === 2 && prMode() === 'ble');
+    ls.forEach(function (l) { putLine(l, out); });
+    out.push(27, 50);
+  }
+  function putLine(l, out) { for (var i = 0; i < l.d.length; i++) out.push(l.d[i]); out.push(27, 51, l.n, 10); }
+  /** แถบที่มีแต่เส้นคั่นหรือขอบกล่อง → ESC * 0 (จุดสูง 3 แถว คอลัมน์ละ 1 ไบต์) ข้อมูลเหลือหนึ่งในสาม · คืน null = มีตัวหนังสือ ใช้แบบละเอียด */
+  function ruleCols(col) {
+    var ink = 0, all = 0, out = col.map(function (c) {
+      if (!c) return 0;
+      var v = c[0] << 16 | c[1] << 8 | c[2], q = 0;
+      ink++; all |= v;
+      for (var i = 0; i < 8; i++) if (v >> (21 - i * 3) & 7) q |= 128 >> i;
+      return q;
+    });
+    if (!(all & 0x1FFFFF)) return out;   // หมึกสูงไม่เกิน 3 แถวแรก = เส้นคั่น
+    if (ink < col.length * 0.85) return null;
+    for (var x = 0; x < col.length; x++) {   // ขอบกล่อง: ยอมให้เพี้ยนได้ไม่เกิน 2 แถว
+      if (!col[x]) continue;
+      var o = col[x][0] << 16 | col[x][1] << 8 | col[x][2], near = o | o << 1 | o >> 1 | o << 2 | o >> 2;
+      for (var k = 0; k < 8; k++) if (out[x] & 128 >> k && (near >> (21 - k * 3) & 7) !== 7) return null;
+    }
+    return out;
+  }
+  /** ภาพ → รายการแถบ { d: คำสั่งภาพของแถบ, n: ระยะเลื่อนกระดาษหลังแถบ } · half = ลดความละเอียดแนวนอนครึ่งหนึ่ง (ESC * 32) */
+  function stripeLines(cv, head, tail, half) {
+    var w = cv.width, h = cv.height, px = cv.getContext('2d').getImageData(0, 0, w, h).data, y = 0, ls = [], m = half ? 2 : 1;
+    function dark(x, v) { return v < h && x < w && px[(v * w + x) * 4] < 150; }
     function last(v) { for (var x = w - 1; x >= 0; x--) if (dark(x, v)) return x; return -1; }
-    function feed(n) { while (n > 0) { var f = Math.min(n, 240); out.push(27, 51, f, 10); n -= f; } }
+    function feed(n) { while (n > 0) { var f = Math.min(n, 240); ls.push({ d: [], n: f }); n -= f; } }
     while (y < h && last(y) < 0) y++;
     feed(head + y);
     while (y < h) {
-      var col = [], x, v, x1;
-      for (x = 0; x < w; x++) {
+      var col = [], d = [], cw = Math.ceil(w / m), x, v, x1;
+      for (x = 0; x < cw; x++) {
         var c3 = [0, 0, 0];
-        for (v = 0; v < 24; v++) if (dark(x, y + v)) c3[v >> 3] |= 128 >> (v & 7);
+        for (v = 0; v < 24; v++) if (dark(x * m, y + v) || (half && dark(x * m + 1, y + v))) c3[v >> 3] |= 128 >> (v & 7);
         col.push(c3[0] || c3[1] || c3[2] ? c3 : null);
       }
+      var rule = half && ruleCols(col);
+      if (rule) d.push(27, 42, 0, cw & 255, cw >> 8);
+      for (x = 0; rule && x < cw; x++) d.push(rule[x]);
       // ส่งเฉพาะช่วงที่มีหมึก ช่องว่างกว้าง ๆ ใช้เลื่อนตำแหน่ง (ESC $) แทน ข้อมูลเหลือราวครึ่งเดียว
-      for (x = 0; x < w; x = x1) {
+      for (x = rule ? cw : 0; x < cw; x = x1) {
         x1 = x + 1;
         if (!col[x]) continue;
-        for (var gapX = 0; x1 + gapX < w && gapX < 4;) { if (col[x1 + gapX]) { x1 += gapX + 1; gapX = 0; } else gapX++; }
-        if (x) out.push(27, 36, x & 255, x >> 8);
-        out.push(27, 42, 33, (x1 - x) & 255, (x1 - x) >> 8);
-        for (v = x; v < x1; v++) { var q = col[v] || [0, 0, 0]; out.push(q[0], q[1], q[2]); }
+        for (var gapX = 0; x1 + gapX < cw && gapX < 4;) { if (col[x1 + gapX]) { x1 += gapX + 1; gapX = 0; } else gapX++; }
+        if (x) d.push(27, 36, (x * m) & 255, (x * m) >> 8);
+        d.push(27, 42, half ? 32 : 33, (x1 - x) & 255, (x1 - x) >> 8);
+        for (v = x; v < x1; v++) { var q = col[v] || [0, 0, 0]; d.push(q[0], q[1], q[2]); }
       }
       var nx = y + 24;
       while (nx < h && last(nx) < 0) nx++;
       var gap = (nx >= h ? Math.max(h, y + 24) + tail : nx) - y, one = Math.min(gap, 240);
-      out.push(27, 51, one, 10);
+      ls.push({ d: d, n: one });
       feed(gap - one);
       y = nx;
     }
-    out.push(27, 50);
+    return ls;
   }
   /** canvas → TSPL หนึ่งใบต่อหนึ่ง PRINT (กระดาษม้วนต่อเนื่อง GAP 0) · ใน BITMAP บิต 0 = ดำ · ข้ามแถวว่าง */
   function tsplRaster(cv, head, tail, out) {
@@ -1224,21 +1351,37 @@
   }
   function prTail(k) { return k === 'r' ? S.pr.tr : S.pr.tk; }
   function prHead(k) { return k === 'r' ? 0 : S.pr.hk; }
+  // ---------- ลิ้นชักเงินที่เสียบกับปริ้นเตอร์ (25/12/2026) · TSPL ยังไม่รองรับ
+  // ปริ้นเตอร์ทั่วไปรับไม่เหมือนกัน → ให้ลองทีละแบบแล้วจำแบบที่เปิดได้ · ขา 2 = ช่อง 1, ขา 5 = ช่อง 2
+  var KICKS = [[27, 112, 0, 25, 250], [27, 112, 1, 25, 250],     // ESC p 50 ms
+    [27, 112, 0, 100, 250], [27, 112, 1, 100, 250],              // ESC p 200 ms (ลิ้นชักฝืด/ไฟอ่อน)
+    [16, 20, 1, 0, 2], [16, 20, 1, 1, 2],                        // DLE DC4 200 ms
+    [27, 112, 48, 100, 250], [27, 112, 49, 100, 250]];           // ESC p แบบเลขช่องเป็นตัวอักษร
+  function KICK() { return KICKS[S.pr.dp] || KICKS[0]; }
+  function prDrawer() { var m = prMode(); return (m === 'ble' || m === 'rawbt') && S.pr.lang !== 1; }
+  /** เปิดเฉพาะใบเสร็จครั้งแรกของบิลจริง · สำเนา ใบครัว และใบทดลอง ไม่เปิด */
+  function prKick(k, b, copy) { return k === 'r' && !copy && b.uuid !== 'test' && (S.pr.dr === 1 || (S.pr.dr === 2 && b.payment_kind === 'CASH')); }
   /** ใบทั้งชุดเป็นคำสั่งของปริ้นเตอร์ ตามภาษาที่ตั้งไว้ */
   function prBytes(kinds, b, copies) {
     var out = S.pr.lang === 1 ? [] : [27, 64];
     kinds.forEach(function (k) {
       var cv = slipCanvas(slip(k, b, copies[k]));
       if (S.pr.lang === 1) { tsplRaster(cv, prHead(k), prTail(k), out); return; }
-      if (S.pr.lang === 0) { escStripes(cv, prHead(k), prTail(k), out); return; }
-      if (prHead(k)) out.push(27, 74, prHead(k));
-      escRaster(cv, out);
-      out.push(27, 74, prTail(k));   // เลื่อนให้พ้นที่ฉีก
+      if (S.pr.lang === 0) escStripes(cv, prHead(k), prTail(k), out);
+      else {
+        if (prHead(k)) out.push(27, 74, prHead(k));
+        escRaster(cv, out);
+        out.push(27, 74, prTail(k));   // เลื่อนให้พ้นที่ฉีก
+      }
+      if (prKick(k, b, copies[k])) out.push.apply(out, KICK());   // ต่อท้ายใบเสร็จ → เปิดหลังพิมพ์ใบเสร็จจบ
     });
     return out;
   }
   function prRawUrl(kinds, b, copies) {
-    var out = prBytes(kinds, b, copies), s = '';
+    return rawUrl(prBytes(kinds, b, copies));
+  }
+  function rawUrl(out) {
+    var s = '';
     for (var i = 0; i < out.length; i += 8192) s += String.fromCharCode.apply(null, out.slice(i, i + 8192));
     return 'intent:base64,' + btoa(s) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';   // ยังไม่ได้ลงแอป → Chrome พาไป Play Store
   }
@@ -1310,8 +1453,10 @@
     function mine(v) { if (run !== ble.run) throw new Error('stale'); return v; }
     bleStep(run, ble.dev ? 'กำลังต่อ ' + bleName() : 'รอเลือกปริ้นเตอร์จากรายการ');
     ble.busy = !!ble.dev;
+    var fresh = !ble.dev;
     return (ble.dev ? Promise.resolve(ble.dev) : bleAsk(all)).then(function (d) {
       mine(); ble.dev = d; ble.busy = true; kvSet('bleId', d.id);
+      if (fresh) prPicked(d);
       bleStep(run, 'กำลังต่อ ' + bleName());
       return bleWait(d.gatt.connect(), 15000);
     }).then(function (g) {
@@ -1340,12 +1485,25 @@
     bleForget();
     bleOpen(run, all).then(function () { if (run === ble.run) { ble.busy = false; bleNote('ต่อ ' + bleName() + ' ได้แล้ว กดพิมพ์ได้เลย'); } }, function (e) { bleFail(run, e); });
   }
+  /** ทดลองเปิดลิ้นชัก: ส่งแค่คำสั่งเปิด ไม่พิมพ์ */
+  function drawerTest() {
+    function bytes() { return [27, 64].concat(KICK()); }
+    if (prMode() === 'rawbt') { location.href = rawUrl(bytes()); return; }
+    if (ble.busy) { toast('กำลังพิมพ์อยู่ รอสักครู่แล้วกดอีกครั้ง', true); return; }
+    var run = ++ble.run;
+    bleOpen(run).then(function (ch) {
+      ble.busy = true; bleStep(run, 'กำลังส่งคำสั่งเปิดลิ้นชัก');
+      return bleWrite(ch, bytes());
+    }).then(function () {
+      ble.busy = false; bleNote('ส่งคำสั่งเปิดลิ้นชักแบบ ' + (S.pr.dp + 1) + ' แล้ว ' + hhmm(nowStr()) + ' · ' + (S.pr.dp < KICKS.length - 1 ? 'ถ้าเปิด ใช้แบบนี้ได้เลย ถ้าไม่เปิด กดลองแบบถัดไป' : 'ครบทุกแบบแล้ว ถ้าไม่เปิดเลย ให้ดูสายและแรงดันไฟของลิ้นชัก'));
+    }, function (e) { bleFail(run, e); });
+  }
   /** คืนข้อความให้คนขายอ่าน · null = รอบเก่าที่ถูกทิ้งแล้ว */
   function bleFail(run, e) {
     if (run !== ble.run) return null;
     var why = (e && (e.message || e.name)) || String(e), msg = 'ติดที่: ' + ble.step + ' (' + why + ')', picked = !!ble.dev;
     ble.busy = false; bleForget();
-    bleNote(msg + (picked ? ' · กดเลือกปริ้นเตอร์ใหม่' : ' · ถ้ารายการว่าง ให้ปิดแอปพิมพ์อื่น ปิดเปิดปริ้นเตอร์ แล้วลองใหม่ หรือกดดูอุปกรณ์ทั้งหมด'), true);
+    bleNote(msg + (picked ? ' · กดเลือกปริ้นเตอร์ใหม่' : ' · ถ้ารายการว่าง ให้ปิดแอปพิมพ์อื่น ปิดเปิดปริ้นเตอร์ แล้วลองใหม่ หรือกดดูบลูทูธทั้งหมด'), true);
     return msg;
   }
   /** ส่งทีละ 180 ไบต์ · S.pr.fast: 3 เทอร์โบ = ส่งซ้อนกันทีละ 4 ก้อน · 1 เร็ว = ทีละก้อน (ทั้งสองแบบรอตอบรับทุก 16 ก้อน) · 2 ปานกลาง = รอทุก 4 ก้อน · 0 ชัวร์ = รอทุกก้อน */
@@ -1364,6 +1522,34 @@
       for (var j = 0; j < par && i < bytes.length; j++, i += 180) ps.push(send(new Uint8Array(bytes.slice(i, i + 180))));
       return bleWait(Promise.all(ps), 8000).then(next);
     })();
+  }
+  /** ส่งไม่ขาดช่วง: ขอตอบรับทุก 8 ก้อน แต่ส่งก้อนถัดไปต่อได้เลย ค้างตอบรับได้ไม่เกิน 2 ครั้ง (ข้อมูลค้างไม่เกิน 16 ก้อนเท่าแบบเร็วเดิม) */
+  function blePipe(ch, bytes) {
+    if (!(ch.properties.write && ch.properties.writeWithoutResponse && ch.writeValueWithResponse && ch.writeValueWithoutResponse)) return bleWrite(ch, bytes);
+    var i = 0, n = 0, acks = [];
+    return (function next() {
+      if (i >= bytes.length) return Promise.all(acks);
+      var v = new Uint8Array(bytes.slice(i, i + 180)), p;
+      i += 180;
+      if (++n % 8 && i < bytes.length) return bleWait(ch.writeValueWithoutResponse(v), 8000).then(next);
+      p = bleWait(ch.writeValueWithResponse(v), 8000);
+      p.catch(function () {});   // อ่านผลตอนรอคิวด้านล่าง
+      acks.push(p);
+      return acks.length < 2 ? next() : acks.shift().then(next);
+    })();
+  }
+  function bleSend(ch, bytes) { return S.pr.lang === 0 && S.pr.sm ? blePipe(ch, bytes) : bleWrite(ch, bytes); }
+  // ---------- ค่าของเครื่องพิมพ์แต่ละเครื่อง (25/12/2026): จำแยกตามเครื่องที่เลือก สลับเครื่องแล้วค่าเดิมของเครื่องนั้นกลับมาเอง
+  var PROF = ['w', 'lang', 'fast', 'tr', 'tk', 'hk', 'dr', 'dp', 'sm'], prof = {};
+  function prSave() {
+    if (ble.dev) { var o = prof[ble.dev.id] = {}; PROF.forEach(function (k) { o[k] = S.pr[k]; }); kvSet('prof', prof); }
+    kvSet('printer', S.pr);
+  }
+  function prPicked(d) {
+    var o = prof[d.id];
+    if (o) PROF.forEach(function (k) { if (o[k] != null) S.pr[k] = o[k]; });
+    prSave();
+    (function show() { if (S.view !== 'day') return; if (touching) setTimeout(show, 80); else render(); })();
   }
   // วาดจอใหม่ระหว่างนิ้วแตะปุ่มอยู่ = การกดหาย → รอให้ยกนิ้วก่อน
   var touching = false;
@@ -1385,7 +1571,7 @@
       prRender();
       return;
     }
-    var bytes = prBytes(ks, b, job.copies), run = ++ble.run, t0 = 0;
+    var bytes, run = ++ble.run, t0 = 0;
     S.prHint = false;
     if (!ble.wait.length) ble.going = {};
     ks.forEach(function (k) { ble.going[key(k)] = run; });
@@ -1393,7 +1579,8 @@
     bleOpen(run).then(function (ch) {
       ble.busy = true; bleStep(run, 'กำลังส่งใบไป ' + bleName());
       t0 = Date.now();
-      return bleWrite(ch, bytes);
+      bytes = prBytes(ks, b, job.copies);   // หลังเลือกเครื่องแล้ว จึงใช้ค่าของเครื่องนั้น
+      return bleSend(ch, bytes);
     }).then(function () {
       ble.busy = false; bleNote('ส่งไป ' + bleName() + ' ครบแล้ว ' + hhmm(nowStr()) + ' (' + Math.round(bytes.length / 1024) + ' KB ใน ' + ((Date.now() - t0) / 1000).toFixed(1) + ' วินาที)');
       return prMark(job, ks, 'sent');
@@ -1519,11 +1706,11 @@
       (b.hold && b.hold.fix && miss.indexOf('k') >= 0 ? '<div class="note">รายการเปลี่ยนหลังพิมพ์ใบครัวไปแล้ว พิมพ์ใบครัวใหม่ให้ครัวด้วย (หัวใบมีคำว่า แก้ไข)</div>' : '') +
       (bad ? '<div class="note bad"><b>' + PR_NAME[bad.k] + 'พิมพ์ไม่ออก</b><br>' + esc(bad.msg) + ' · บิลบันทึกแล้ว ยอดไม่หาย</div>' : '') +
       (prMode() !== 'star' && !bad && ks.some(function (k) { var x = prStat(b, k); return x && x.s === 'sent'; }) ? '<button class="btn out lg" data-act="prFail">กระดาษไม่ออก</button>' : '') +
-      (prMode() === 'ble' ? bleNoteHtml() + '<button class="btn out lg" data-act="prPick">เลือกปริ้นเตอร์ใหม่</button><button class="btn" data-act="prPick" data-v="all">ดูอุปกรณ์บลูทูธทั้งหมด</button>' : '') +
+      (prMode() === 'ble' ? bleNoteHtml() + '<div class="pr-two"><button class="btn out lg" data-act="prPick">เลือกปริ้นเตอร์ใหม่</button><button class="btn lg" data-act="prPick" data-v="all">ดูบลูทูธทั้งหมด</button></div>' : '') +
       (S.prHint ? '<div class="note">ถ้าแอป ' + prApp() + ' ไม่เปิดขึ้นมา ให้ลงแอป ' + prApp() + ' จาก ' + STORE + ' แล้วกดพิมพ์อีกครั้ง</div>' : '') + '</section>';
   }
   function prSettings() {
-    var mode = prMode(), alt = ' · ถ้าทดลองพิมพ์แล้วกระดาษไม่ออก หรือออกเป็นตัวอักษรมั่ว ให้สลับภาษาปริ้นเตอร์' + (mode === 'ble' ? ' · ถ้าใบขาดหรือมีตัวมั่วแทรก ให้เลือกส่งข้อมูลช้าลงทีละขั้น · ถ้าบรรทัดท้ายติดรอยฉีก ให้เพิ่มระยะท้ายใบ' : ''), HOW = {
+    var mode = prMode(), alt = ' · ถ้าทดลองพิมพ์แล้วกระดาษไม่ออก หรือออกเป็นตัวอักษรมั่ว ให้สลับภาษาปริ้นเตอร์' + (mode === 'ble' ? ' · ถ้าใบขาดหรือมีตัวมั่วแทรก ให้เลือกการพิมพ์เป็นปรับเอง แล้วส่งช้าลงทีละขั้น · ถ้าบรรทัดท้ายติดรอยฉีก ให้เพิ่มระยะท้ายใบ' : ''), HOW = {
       rawbt: 'ลงแอป RawBT จาก Play Store แล้วเลือกปริ้นเตอร์บลูทูธในแอปนั้นก่อน' + alt,
       ble: 'ปิดแอปพิมพ์อื่นก่อน แล้วกดทดลองพิมพ์ เลือกชื่อปริ้นเตอร์จากรายการ' + alt,
       share: 'กดพิมพ์แล้วเลือกแอปของปริ้นเตอร์ในหน้าต่างแชร์ · ถ้าอยากกดครั้งเดียวออกเลย ให้เปิด POS ในแอป Bluefy',
@@ -1537,28 +1724,37 @@
       function b(v, t) { return '<button data-act="prStep" data-k="' + key + '" data-v="' + v + '" aria-label="' + t + label + '">' + (v < 0 ? '−' : '+') + '</button>'; }
       return '<div class="pr-set"><span>' + label + '</span><div class="dv-seg pr-step">' + b(-4, 'ลด') + '<b>' + ((S.pr[key] + pad) / 8).toFixed(1) + ' มม.</b>' + b(4, 'เพิ่ม') + '</div></div>';
     }
-    return '<div class="card pr-conf"><h3>เครื่องพิมพ์ของเครื่องนี้</h3>' + seg('พิมพ์ใบหลังรับเงิน', 'on', [[1, 'เปิด'], [0, 'ปิด']]) + (!S.pr.on ? '' :
+    return '<div class="card pr-conf"><h3>เครื่องพิมพ์ของเครื่องนี้' + (mode === 'ble' && ble.dev ? ' <small>' + esc(bleName()) + '</small>' : '') + '</h3>' + seg('พิมพ์ใบหลังรับเงิน', 'on', [[1, 'เปิด'], [0, 'ปิด']]) + (!S.pr.on ? '' :
       seg('ยี่ห้อปริ้นเตอร์', 'via', [[0, 'ทั่วไป'], [1, 'Star']]) +
       (mode === 'ble' || mode === 'rawbt' ? seg('ภาษาปริ้นเตอร์', 'lang', [[0, 'ESC/POS'], [2, 'แบบ 2'], [1, 'TSPL']]) : '') +
-      (mode === 'ble' ? seg('การส่งข้อมูล', 'fast', [[3, 'เทอร์โบ'], [1, 'เร็ว'], [2, 'ปานกลาง'], [0, 'ชัวร์']]) : '') +
+      (mode === 'ble' && S.pr.lang === 0 ? seg('การพิมพ์', 'sm', [[2, 'ลื่น'], [1, 'คมชัด'], [0, 'ปรับเอง']]) : '') +
+      (mode === 'ble' && (S.pr.lang || !S.pr.sm) ? seg('การส่งข้อมูล', 'fast', [[3, 'เทอร์โบ'], [1, 'เร็ว'], [2, 'ปานกลาง'], [0, 'ชัวร์']]) : '') +
       (mode === 'ble' || mode === 'rawbt' ? step('ท้ายใบเสร็จ', 'tr', 23) + step('หัวใบครัว', 'hk', 14) + step('ท้ายใบครัว', 'tk', 23) : '') +
       seg('กระดาษ', 'w', [[80, '80 มม.'], [58, '58 มม.']]) + seg('ใบเสร็จลูกค้า', 'r', [[1, 'พิมพ์'], [0, 'ไม่พิมพ์']]) + seg('ใบครัว', 'k', [[1, 'พิมพ์'], [0, 'ไม่พิมพ์']]) +
       (S.pr.r && S.pr.k && mode === 'star' ? seg('พิมพ์ 2 ใบ', 'join', [[0, 'แยกใบ'], [1, 'ต่อกันใบเดียว']]) : '') +
+      (prDrawer() && S.pr.r ? seg('ลิ้นชักเงิน', 'dr', [[1, 'ทุกใบเสร็จ'], [2, 'เงินสด'], [0, 'ปิด']]) + (S.pr.dr ? 
+        '<div class="pr-set"><span>คำสั่งเปิดลิ้นชัก</span><b>แบบ ' + (S.pr.dp + 1) + ' จาก ' + KICKS.length + '</b></div>' +
+        '<div class="pr-two"><button class="btn out lg" data-act="prDrawer">ทดลองเปิดลิ้นชัก</button><button class="btn lg" data-act="prDrawer" data-v="next">ไม่เปิด ลองแบบถัดไป</button></div><div class="muted small">เปิดเองหลังพิมพ์ใบเสร็จครั้งแรกของบิล · ใบครัวและสำเนาไม่เปิด</div>' : '') : '') +
       '<div class="muted small">' + HOW[mode] + '</div>' +
-      (prMode() === 'ble' ? bleNoteHtml() + '<button class="btn out lg" data-act="prPick">เลือกปริ้นเตอร์ใหม่</button><button class="btn" data-act="prPick" data-v="all">ดูอุปกรณ์บลูทูธทั้งหมด</button>' : '') +
+      (prMode() === 'ble' ? bleNoteHtml() + '<div class="pr-two"><button class="btn out lg" data-act="prPick">เลือกปริ้นเตอร์ใหม่</button><button class="btn lg" data-act="prPick" data-v="all">ดูบลูทูธทั้งหมด</button></div>' : '') +
       (S.prNext && S.prNext.test ? '<button class="btn pri lg" data-act="prNext">พิมพ์' + prNames(S.prNext.parts[S.prNext.i]) + 'ต่อ</button>' : '') +
       '<div class="pr-two"><button class="btn lg" data-act="prView">ดูตัวอย่าง</button><button class="btn out lg" data-act="prTest"' + (prKinds().length ? '' : ' disabled') + '>ทดลองพิมพ์</button></div>') + '</div>';
   }
+  var PAY_MS = 1000;
   function confirmPay() {
     if (S.busy) return;
     var t = totals(), c = S.pay.channel, extra = null;
     if (!S.cart.length) return;
     if (c.kind === 'CASH') { if (S.pay.recv < t.total) return; extra = { cash: r2(S.pay.recv), change: r2(S.pay.recv - t.total) }; }
+    if (c.kind === 'PROMPTPAY' && S.pay.qr) extra = { qr: S.pay.qr };
     S.busy = true;
+    // เงินสด: บันทึกบิลลงเครื่องทันที แล้วค่อยแสดงแอนิเมชันให้ครบ 1 วินาที (ปิดแอประหว่างนี้บิลไม่หาย และตะกร้าว่างแล้วจึงไม่คิดเงินซ้ำ) · S.paying = หยุดวาดหน้าจอและรับปุ่ม
+    var t0 = Date.now(), gb = c.kind === 'CASH' ? document.querySelector('.gobtn') : null;
+    if (gb) { S.paying = 1; gb.classList.add('go-on'); gb.setAttribute('aria-busy', 'true'); gb.innerHTML = '<i class="go-bar"></i><span class="go-in" role="status">' + DV_ICON.reload + 'กำลังยืนยัน…</span>'; }
     saveBill(c, extra).then(function (bill) {
-      S.busy = false; S.done = bill; S.doneFrom = ''; S.prNext = null; S.prHint = false; S.cart = []; S.disc = null; S.hold = null; saveCart();
-      return countPending().then(function () { go('done'); sync(false); });
-    }).catch(function (e) { S.busy = false; toast('บันทึกบิลไม่สำเร็จ: ' + e.message, true); });
+      S.done = bill; S.doneFrom = ''; S.prNext = null; S.prHint = false; S.cart = []; S.disc = null; S.hold = null; saveCart();
+      return Promise.all([countPending(), new Promise(function (ok) { setTimeout(ok, gb ? Math.max(0, PAY_MS - (Date.now() - t0)) : 0); })]).then(function () { S.busy = false; S.paying = 0; go('done'); sync(false); });
+    }).catch(function (e) { S.busy = false; if (S.paying) { S.paying = 0; render(); } toast('บันทึกบิลไม่สำเร็จ: ' + e.message, true); });
   }
 
   // ---------- ปิดยอดวัน (17/12/2026): ส่งให้ครบ → ถาม ERP ว่าได้รับยอดวันนั้นเท่าไร → เทียบกับในเครื่อง
@@ -1569,8 +1765,8 @@
   function closeDayRun() {
     if (!S.token) { toast('ต้องใส่ PIN ก่อน จึงเทียบยอดกับ ERP ได้', true); return; }
     if (S.syncing) { toast('กำลังส่งข้อมูลอยู่ รอสักครู่แล้วกดอีกครั้ง', true); return; }
-    var date = S.dayDate || today(), evId = S.eventId;
-    toast('กำลังส่งข้อมูลและเทียบยอดกับ ERP…');
+    if (S.act) return;
+    var date = S.dayDate || today(), evId = S.eventId, me = actStart('close');
     sync(false).then(function () { return Promise.all([getAll('bills'), getAll('voids')]); }).then(function (r) {
       var mine = r[0].filter(function (b) { return b.event_id === evId && b.sale_date === date; });
       var ids = {}; mine.forEach(function (b) { ids[b.uuid] = 1; });
@@ -1579,14 +1775,16 @@
       var unsent = mine.filter(function (b) { return !b.synced; }).length + r[1].filter(function (v) { return !v.synced && ids[v.bill_uuid]; }).length;
       var rej = mine.filter(function (b) { return !b.synced && b.sync_error; });
       var byCh = {}; paid.forEach(function (b) { var k = b.payment_channel_id; byCh[k] = byCh[k] || { name: b.channel_name, amt: 0, n: 0 }; byCh[k].amt += b.total; byCh[k].n++; });
-      var head = '<div class="cd-sum"><div>ในเครื่องนี้: <b>' + loc.bills + ' บิล · ฿' + money(loc.total) + '</b>' + (loc.voids ? ' (ยกเลิก ' + loc.voids + ')' : '') + '</div>';
+      var head = '<div class="cd-sum"><div>ในเครื่องนี้: <b>' + loc.bills + ' บิล · ' + money(loc.total) + ' บาท</b>' + (loc.voids ? ' (ยกเลิก ' + loc.voids + ')' : '') + '</div>';
       if (unsent) {
+        actFail(me);
         return SW.fire({ icon: 'warning', title: 'ยังส่งเข้า ERP ไม่ครบ', confirmButtonText: 'รับทราบ',
           html: head + '</div><div class="note' + (rej.length ? ' bad' : '') + '" style="text-align:left;margin-top:10px">ยังไม่ได้ส่ง ' + unsent + ' รายการ' +
             (rej.length ? ' · ERP ไม่รับ ' + rej.length + ' บิล: ' + esc(rej[0].sync_error) + ' — แจ้งเจ้าของร้าน' : ' · ' + esc(S.lastSyncMsg || 'เช็กเน็ต / เครื่อง ERP เปิดอยู่ไหม')) +
             '<br><b>อย่าเพิ่งกดยืนยันใบยอดขายใน ERP</b> — ส่งให้ครบก่อน (ไม่มีเน็ต: Export ไฟล์ทั้งงาน แล้วนำเข้าที่ ERP)</div>' });
       }
       return api('GET', '/day?event_id=' + evId + '&date=' + date).then(function (res) {
+        if (!res.ok) actFail(me);
         if (!res.ok) return SW.fire({ icon: 'error', title: 'เทียบยอดกับ ERP ไม่ได้', html: esc(res.error || 'เชื่อม ERP ไม่ได้') + '<br>บิลส่งครบแล้ว ลองกดอีกครั้งเมื่อเน็ตดีขึ้น', confirmButtonText: 'ตกลง' });
         var e = res.data, same = e.bills === loc.bills && Math.abs(e.total - loc.total) < 0.01;
         setAttn(evId, date, e.sheet && e.sheet.status === 'ATTENTION' ? e.sheet.message : null); if (S.view === 'day') render();
@@ -1598,13 +1796,17 @@
         var sh = e.sheet, sheetTxt = !sh ? 'ยังไม่มีใบยอดขายของวันนี้'
           : sh.status === 'ATTENTION' ? '<span class="bad">⚠ ต้องจัดการ: ' + esc(sh.message) + '</span>'
           : sh.document_number ? 'ใบ ' + esc(sh.document_number) + (sh.document_status === 'CONFIRMED' ? ' · ยืนยันแล้ว' : ' · รอเจ้าของร้านตรวจ/ยืนยันที่ ERP') : esc(sh.message);
-        return SW.fire({ icon: same ? 'success' : 'warning', title: same ? 'ยอดตรงกับ ERP แล้ว' : 'ยอดไม่ตรงกับ ERP', width: 620, confirmButtonText: 'ตกลง',
-          html: head + '<div>ERP ได้รับ: <b>' + e.bills + ' บิล · ฿' + money(e.total) + '</b>' + (e.voids ? ' (ยกเลิก ' + e.voids + ')' : '') + '</div></div>' +
+        function show() {
+          return SW.fire({ icon: same ? 'success' : 'warning', title: same ? 'ยอดตรงกับ ERP แล้ว' : 'ยอดไม่ตรงกับ ERP', width: 620, confirmButtonText: 'ตกลง',
+            html: head + '<div>ERP ได้รับ: <b>' + e.bills + ' บิล · ' + money(e.total) + ' บาท</b>' + (e.voids ? ' (ยกเลิก ' + e.voids + ')' : '') + '</div></div>' +
             '<table class="t cd-t"><thead><tr><th>ช่องทาง</th><th class="n">ในเครื่อง</th><th class="n">ERP</th></tr></thead><tbody>' + rows + '</tbody></table>' +
             '<div class="note" style="text-align:left;margin-top:10px">' + sheetTxt + '</div>' +
             (same ? '' : '<div class="note bad" style="text-align:left;margin-top:8px">ถ้าใช้ POS หลายเครื่องหรือเคยนำเข้าไฟล์ ยอด ERP จะมากกว่าเครื่องนี้ได้ · ถ้า ERP น้อยกว่า: กด "ส่งข้อมูลตอนนี้" แล้วเทียบอีกครั้ง หรือ Export ไฟล์ให้เจ้าของร้าน</div>') });
+        }
+        if (!same) { actFail(me); return show(); }
+        return actDone(me).then(function () { return new Promise(function (r2s) { setTimeout(r2s, 900); }); }).then(show);   // ให้เห็นไอคอนสำเร็จบนปุ่มก่อน
       });
-    }).catch(function (e) { toast('ปิดยอดไม่สำเร็จ: ' + e.message, true); });
+    }).catch(function (e) { actFail(me); toast('ปิดยอดไม่สำเร็จ: ' + e.message, true); });
   }
 
   // ---------- ยอดวันนี้ / ส่งข้อมูล
@@ -1617,7 +1819,7 @@
       return prLoad(S.dayDate);
     });
   }
-  /* หน้า ยอด/ส่งข้อมูล — แบบ A (Sun เลือก 17/12/2026): หน้าเดียว
+  /* หน้า สรุปยอดขาย — แบบ A (Sun เลือก 17/12/2026): หน้าเดียว
    * ซ้าย = ยอดสุทธิ + ยอดตามช่องทาง (ใช้นับเงิน) + รายการบิล (กรอง ทั้งหมด/รอส่ง/ยกเลิก)
    * ขวา = กล่องสถานะ (สีบอกสถานะ + วิธีแก้) + การ์ด "ปิดร้านวันนี้" · ปุ่มเครื่องมืออยู่บนแถบหัว */
   var DV_ICON = {
@@ -1633,14 +1835,15 @@
       return { c: 'red', i: '⚠', t: 'ERP ไม่รับ ' + S.rejected + ' บิล', d: (eb.queue_no ? 'บิลคิว ' + eb.queue_no + (eb.sale_date !== S.dayDate ? ' วันที่ ' + thDate(eb.sale_date) : '') + ': ' : '') + (eb.sync_error || '') + ' · โทรแจ้งเจ้าของร้าน (บิลยังอยู่ในเครื่อง ไม่หาย)',
         a: '<button class="btn" data-act="dayFilter" data-v="pending" data-date="' + esc(eb.sale_date || '') + '">ดูบิลที่มีปัญหา</button>' };
     }
-    if (outOfRange(S.dayDate)) return { c: 'red', i: '📅', t: 'วันนี้อยู่นอกวันงาน', d: 'งาน ' + e.code + ' ตั้งไว้ ' + thDate(e.start_date) + ' – ' + thDate(e.end_date) + ' · ยอดวันนี้จะไม่เข้าใบยอดขาย เลือกงานใหม่ หรือให้เจ้าของร้านแก้วันงานแล้วกด "โหลดเมนู/ราคา"', a: '<button class="btn" data-act="go" data-v="events">เปลี่ยนงาน</button>' };
+    if (outOfRange(S.dayDate)) return { c: 'red', i: '📅', t: 'วันนี้อยู่นอกวันงาน', d: 'งาน ' + e.code + ' ตั้งไว้ ' + thDate(e.start_date) + ' – ' + thDate(e.end_date) + ' · ยอดวันนี้จะไม่เข้าใบยอดขาย เลือกงานใหม่ หรือให้เจ้าของร้านแก้วันงานแล้วกด "โหลดข้อมูล"', a: '<button class="btn" data-act="go" data-v="events">เปลี่ยนงาน</button>' };
     if (at) return { c: 'red', i: '⚠', t: 'ERP แจ้งให้จัดการ', d: at.msg + ' (' + hhmm(at.at) + ') · แจ้งเจ้าของร้าน' };
     if (!S.token) return { c: 'warn', i: '🔒', t: 'ต้องใส่ PIN ก่อนส่งข้อมูล', d: (S.pending ? 'รอส่ง ' + S.pending + ' รายการ · ' : '') + 'บิลเก็บในเครื่องแล้ว ขายต่อได้', a: '<button class="btn" data-act="go" data-v="login">ใส่ PIN</button>' };
     if (S.pending) return { c: 'warn', i: '⏳', t: 'รอส่ง ' + S.pending + ' รายการ', d: (S.online === false ? 'ไม่มีเน็ต หรือเครื่อง ERP ปิดอยู่ · ' : '') + 'บิลเก็บในเครื่องแล้ว ไม่หาย ระบบส่งเองเมื่อเชื่อมได้', a: '<button class="btn" data-act="syncNow"' + (S.syncing ? ' disabled' : '') + '>ลองส่งอีกครั้ง</button>' };
     return { c: 'ok', i: '✓', t: 'ส่งเข้า ERP ครบแล้ว', d: (S.lastSync ? 'ส่งล่าสุด ' + thDate(S.lastSync) + ' ' + hhmm(S.lastSync) + ' · ' : '') + 'ส่งเองอัตโนมัติเมื่อมีเน็ต' };
   }
-  function viewDay() {
-    var bills = S.dayBills, paid = bills.filter(function (b) { return b.status !== 'VOID'; }), isToday = S.dayDate === today();
+  /** การ์ดยอดสุทธิ + ยอดตามช่องทาง (ใช้ทั้งหน้าสรุปยอดขายและหน้าดูงานอื่น) */
+  function dayMoney(bills) {
+    var paid = bills.filter(function (b) { return b.status !== 'VOID'; }), voids = bills.length - paid.length;
     var sum = paid.reduce(function (s, b) { return s + b.total; }, 0), disc = paid.reduce(function (s, b) { return s + b.promo_discount + b.bill_discount; }, 0);
     var byCh = {}, order = [];
     paid.forEach(function (b) {
@@ -1649,35 +1852,119 @@
       byCh[k].amt += b.total; byCh[k].n++;
     });
     order.sort(function (a, b) { var r = { CASH: 0, PROMPTPAY: 1 }; return (r[byCh[a].kind] == null ? 2 : r[byCh[a].kind]) - (r[byCh[b].kind] == null ? 2 : r[byCh[b].kind]); });
+    return '<div class="dv-money"><div class="dv-m tot"><div class="k">ยอดขายสุทธิ</div><div class="v">' + money(sum) + '</div><div class="n">' + paid.length + ' บิล' +
+      (voids ? ' · ยกเลิก ' + voids : '') + (disc > 0 ? ' · ส่วนลด ' + money(disc) + ' บาท' : '') + '</div></div>' +
+      order.map(function (k) {
+        var c = byCh[k], ic = c.kind === 'CASH' ? '💵 ' : c.kind === 'PROMPTPAY' ? '📱 ' : '';
+        return '<div class="dv-m' + (c.kind === 'CASH' ? ' cash' : '') + '"><div class="k">' + ic + esc(c.name) + '</div><div class="v">' + money(c.amt) + '</div><div class="n">' + c.n + ' บิล</div></div>';
+      }).join('') + '</div>';
+  }
+
+  // ---------- ดูงานอื่น (26/12/2026 Sun): อ่านบิลจาก ERP อย่างเดียว · ไม่แตะ S.eventId / บิลปัจจุบัน / บิลพัก / เลขคิวของงานที่ขายอยู่
+  var LOOK_MS = 30000, lookTimer = null;
+  function lookOpen(id) {
+    if (!S.token) { toast('ต้องใส่ PIN ก่อน จึงดูงานอื่นได้', true); return; }
+    var e = S.events.filter(function (x) { return x.id === id; })[0]; if (!e) return;
+    S.look = { ev: e, date: today(), bills: null, sig: '', at: '', err: '', f: 'all', n: 0 };
+    go('look'); lookLoad();
+  }
+  function lookLoad(manual) {
+    var k = S.look; if (!k) return;
+    clearTimeout(lookTimer);
+    var n = ++k.n; k.busy = true; if (manual) lookDraw();
+    api('GET', '/look?event_id=' + k.ev.id + '&date=' + k.date + '&sig=' + encodeURIComponent(k.sig)).then(function (r) {
+      if (S.look !== k || k.n !== n || S.view !== 'look') return;   // ออกไปแล้ว หรือเปลี่ยนวัน/งานระหว่างรอ
+      k.busy = false;
+      if (r.ok) { k.err = ''; k.at = r.data.at; k.sig = r.data.sig; if (!r.data.same) k.bills = r.data.bills; }
+      else k.err = r.status === 401 ? 'ต้องใส่ PIN ใหม่ก่อน จึงดูงานอื่นได้' : r.error || 'ดึงข้อมูลไม่ได้';
+      lookDraw();
+      if (r.status !== 401) lookTimer = setTimeout(lookTick, LOOK_MS);
+    });
+  }
+  function lookTick() { if (S.view !== 'look') return; if (document.hidden) { lookTimer = setTimeout(lookTick, LOOK_MS); return; } lookLoad(); }
+  /** วาดใหม่โดยไม่ให้รายการบิลที่เลื่อนอยู่กระโดด */
+  function lookDraw() {
+    var l = document.querySelector('.v-look .dv-list'), t = l ? l.scrollTop : 0, y = window.scrollY;
+    render();
+    l = document.querySelector('.v-look .dv-list'); if (l) l.scrollTop = t;
+    window.scrollTo(0, y);
+  }
+  function lookDate(date) { var k = S.look; k.date = date; k.bills = null; k.sig = ''; k.at = ''; k.err = ''; render(); lookLoad(); }
+  function viewLook() {
+    var k = S.look, isToday = k.date === today(), bills = k.bills || [];
+    var voids = bills.filter(function (b) { return b.status === 'VOID'; }), shown = k.f === 'void' ? voids : bills;
+    var rows = shown.map(function (b) {
+      return '<button class="dv-br' + (b.status === 'VOID' ? ' void' : '') + '" data-act="lookBill" data-u="' + esc(b.uuid) + '"><span class="q">' + b.queue_no + '</span><span class="it"><span class="l1">' +
+        b.items.map(function (i) { return esc(i.name + '×' + i.qty) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') + '</span><span class="l2">' + billMeta(b, true) + '</span></span><span class="amt">' + money(b.total) + '</span><span class="go">›</span></button>';
+    }).join('');
+    var info = k.err ? '<span class="bad">' + esc(k.err) + '</span>' + (k.at ? '<br>แสดงข้อมูลเมื่อ ' + esc(k.at.slice(11)) : '') : k.at ? 'ข้อมูลใน ERP ณ ' + esc(k.at.slice(11)) + ' · อัปเดตเองทุก 30 วินาที' : 'กำลังดึงข้อมูลจาก ERP…';
+    return '<header class="top dv-top"><button class="btn bk" data-act="go" data-v="events">' + ICON.menu + ' เลือกงานอื่น</button>' +
+      '<div class="grow"><div class="sub">' + esc(k.ev.name + ' · ' + k.ev.code) + '</div><h1>' + (isToday ? 'ยอดขายวันนี้' : 'ยอดขายวันที่ ' + esc(thDate(k.date))) + '</h1></div>' +
+      '<button class="btn dv-ib" data-act="lookNow"' + (k.busy ? ' disabled' : '') + '>' + DV_ICON.reload + (k.busy ? 'กำลังดึง…' : 'ดึงล่าสุด') + '</button></header>' +
+      '<div class="lk-bar"><div class="grow"><b>กำลังดูงานอื่น ดูได้อย่างเดียว</b><div>' + info + '</div></div>' +
+      (S.pack ? '<button class="btn pri" data-act="go" data-v="sell">' + ICON.back + ' กลับไปขาย ' + esc(S.pack.event.name) + '</button>' : '') + '</div>' +
+      '<div class="dv-body"><div class="dv-left"><div class="row"><div class="dv-days"><button data-act="lookShift" data-d="-1" aria-label="วันก่อน">‹</button>' +
+      '<div data-act="lookShift" data-d="0">' + (isToday ? 'วันนี้ · ' : '') + esc(thDate(k.date)) + '</div><button data-act="lookShift" data-d="1" aria-label="วันถัดไป">›</button></div>' +
+      (isToday ? '' : '<button class="btn" data-act="lookShift" data-d="0">กลับวันนี้</button>') + '</div>' +
+      (k.bills ? dayMoney(bills) + '<div class="card dv-bills"><div class="dv-bh"><b class="grow">บิล' + (isToday ? 'วันนี้' : 'วันที่ ' + esc(thDate(k.date))) + '</b><div class="dv-seg">' +
+        [['all', 'ทั้งหมด ' + bills.length], ['void', 'ยกเลิก ' + voids.length]].map(function (x) { return '<button class="' + (k.f === x[0] ? 'on' : '') + '" data-act="lookFilter" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
+        (rows ? '<div class="dv-list' + (shown.length > 10 ? ' scroll' : '') + '">' + rows + '</div>' : '<div class="empty">' + (k.f === 'void' ? 'ไม่มีบิลในกลุ่มนี้' : 'ERP ยังไม่ได้รับบิลของวันนี้') + '</div>') + '</div>'
+        : '<div class="card empty">' + (k.err ? 'ยังไม่มีข้อมูล กด "ดึงล่าสุด" เพื่อลองใหม่' : 'กำลังดึงข้อมูล…') + '</div>') + '</div></div>';
+  }
+  /** บรรทัดที่ 2 ของแถวบิล: เวลา · ช่องทาง · สถานะ (เรื่องที่ต้องจัดการมาก่อนส่วนลด) */
+  function billMeta(b, ro) {
+    var v = b.status === 'VOID', o = [hhmm(b.sold_at), '<span class="' + (b.payment_kind === 'CASH' ? 'c' : 'p') + '">' + esc(b.channel_name) + '</span>'];
+    if (v) o.push('<span class="x">ยกเลิก' + (b.void_reason ? ': ' + esc(b.void_reason) : '') + '</span>');
+    if (b.sync_error) o.push('<span class="x">ERP ไม่รับ: ' + esc(b.sync_error) + '</span>');
+    else if (!ro && !b.synced) o.push('<span class="n">รอส่ง</span>');
+    else if (!v) o.push('<span class="s">ส่งแล้ว</span>');
+    if (!v && !ro && prMiss(b).length) o.push('<span class="n pr-miss">ยังไม่ได้พิมพ์' + prNames(prMiss(b)) + '</span>');
+    if (b.discounts.length) o.push('<span class="s">' + esc(b.discounts.map(function (d) { return d.label + ' −' + money(d.amount); }).join(' · ')) + '</span>');
+    return o.join(' · ');
+  }
+  function openPrint(b) { S.done = b; S.doneFrom = 'day'; S.prNext = null; S.prHint = false; go('done'); }
+  /** ดูบิลเต็ม + ปุ่มทั้งหมดของบิล */
+  function billInfo(b, ro) {
+    var v = b.status === 'VOID', run = { print: openPrint, qr: qrHistory, 'void': voidPopup };
+    SW.fire({
+      title: 'คิว ' + b.queue_no + ' · ' + money(b.total) + ' บาท', showConfirmButton: false, showCloseButton: true, width: 480, customClass: { popup: 'gd-swal binfo' },
+      html: '<div class="l2">' + billMeta(b, ro) + '</div><div class="bi-l">' + b.items.map(function (i) {
+        return '<div><span>' + esc(i.name) + ' ×' + i.qty + (i.toppings && i.toppings.length ? '<small>+ ' + esc(i.toppings.map(function (t) { return t.name; }).join(', ')) + '</small>' : '') + (i.note ? '<small class="dnote">📝 ' + esc(i.note) + '</small>' : '') + '</span><b>' + money(i.line_total) + '</b></div>';
+      }).join('') + '</div>' + (v || ro ? '' : (prKinds().length ? '<button class="btn pri" data-bi="print">พิมพ์</button>' : '') + (b.qr ? '<button class="btn out" data-bi="qr">ดู QR</button>' : '') + '<button class="btn danger" data-bi="void">ยกเลิกบิล</button>'),
+      didOpen: function (el) {
+        el.addEventListener('click', function (ev) {
+          var x = ev.target.closest('[data-bi]'); if (!x || x.disabled) return;
+          el.querySelectorAll('[data-bi]').forEach(function (y) { y.disabled = true; });
+          var f = run[x.getAttribute('data-bi')];
+          Swal.close(); setTimeout(function () { f(b); }, 0);
+        });
+      }
+    });
+  }
+  function viewDay() {
+    var bills = S.dayBills, isToday = S.dayDate === today();
     var unsent = bills.filter(function (b) { return !b.synced; }), voids = bills.filter(function (b) { return b.status === 'VOID'; });
     var dayRej = bills.filter(function (b) { return !b.synced && b.sync_error; });
     var f = S.dayFilter || 'all', shown = f === 'pending' ? unsent : f === 'void' ? voids : bills;
     // ---- หัว: กลับ · ชื่อ · เครื่องมือ
-    var head = '<header class="top dv-top"><button class="btn" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>' +
+    var head = '<header class="top dv-top"><button class="btn bk" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>' +
       '<div class="grow"><div class="sub">' + esc(S.pack.event.name + ' · ' + S.pack.event.code) + '</div><h1>' + (isToday ? 'ยอดขายวันนี้' : 'ยอดขายวันที่ ' + esc(thDate(S.dayDate))) + '</h1></div>' +
-      '<button class="btn dv-ib" data-act="go" data-v="events">' + DV_ICON.events + 'เปลี่ยนงาน</button>' +
-      '<button class="btn dv-ib" data-act="reloadPack">' + DV_ICON.reload + 'โหลดเมนู/ราคา</button>' +
+      '<button class="btn dv-ib" data-act="go" data-v="events">' + ICON.eye + 'ดูงานอื่น</button>' +
+      loadBtn('btn dv-ib', DV_ICON.reload, 'โหลดข้อมูล', 'กำลังโหลด…') +
       '<button class="btn dv-ib" data-act="go" data-v="login">' + DV_ICON.lock + 'PIN / เครื่อง</button></header>';
     // ---- ซ้าย
     var daysw = '<div class="row"><div class="dv-days"><button data-act="dayShift" data-d="-1" aria-label="วันก่อน">‹</button>' +
       '<div data-act="dayShift" data-d="0">' + (isToday ? 'วันนี้ · ' : '') + esc(thDate(S.dayDate)) + '</div><button data-act="dayShift" data-d="1" aria-label="วันถัดไป">›</button></div>' +
       (isToday ? '<span class="muted small">กด ‹ › ดูวันอื่น</span>' : '<button class="btn" data-act="dayShift" data-d="0">กลับวันนี้</button>') + '</div>';
-    var moneyHtml = '<div class="dv-money"><div class="dv-m tot"><div class="k">ยอดขายสุทธิ</div><div class="v">฿' + money(sum) + '</div><div class="n">' + paid.length + ' บิล' +
-      (voids.length ? ' · ยกเลิก ' + voids.length : '') + (disc > 0 ? ' · ส่วนลด ฿' + money(disc) : '') + '</div></div>' +
-      order.map(function (k) {
-        var c = byCh[k], ic = c.kind === 'CASH' ? '💵 ' : c.kind === 'PROMPTPAY' ? '📱 ' : '';
-        return '<div class="dv-m' + (c.kind === 'CASH' ? ' cash' : '') + '"><div class="k">' + ic + esc(c.name) + '</div><div class="v">฿' + money(c.amt) + '</div><div class="n">' + c.n + ' บิล</div></div>';
-      }).join('') + '</div>';
+    var moneyHtml = dayMoney(bills);
+    // แถวบิล 2 บรรทัดทุกแถว (26/12/2026 Sun: วันละ 300 บิล) · แตะที่รายการหรือ ⋯ = ดูบิลเต็ม
     var rows = shown.map(function (b) {
-      var v = b.status === 'VOID';
-      var tag = v ? '<span class="tag">ยกเลิก</span>' : b.sync_error ? '<span class="tag red">ERP ไม่รับ</span>' : b.synced ? '<span class="tag ok">ส่งแล้ว</span>' : '<span class="tag warn">รอส่ง</span>';
-      return '<div class="dv-br' + (v ? ' void' : '') + '"><span class="q">' + b.queue_no + '</span><span class="tm">' + hhmm(b.sold_at) + '</span>' +
-        '<span class="it">' + b.items.map(function (i) { return esc(i.name + '×' + i.qty) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') +
-        (b.discounts.length ? '<span class="sm promo">' + esc(b.discounts.map(function (d) { return d.label + ' −' + money(d.amount); }).join(' · ')) + '</span>' : '') +
-        (v && b.void_reason ? '<span class="sm">ยกเลิก: ' + esc(b.void_reason) + '</span>' : '') + (b.sync_error ? '<span class="sm bad">' + esc(b.sync_error) + '</span>' : '') +
-        (!v && prMiss(b).length ? '<span class="sm pr-miss">ยังไม่ได้พิมพ์' + prNames(prMiss(b)) + '</span>' : '') + '</span>' +
-        '<span class="ch">' + esc(b.channel_name) + '</span><span class="amt">' + money(b.total) + '</span><span>' + tag + '</span>' +
-        '<span class="dv-ba">' + (v ? '' : (prKinds().length ? '<button class="btn out sm" data-act="prBill" data-u="' + b.uuid + '">พิมพ์</button>' : '') + '<button class="btn danger sm" data-act="void" data-u="' + b.uuid + '">ยกเลิก</button>') + '</span></div>';
+      var v = b.status === 'VOID', q = b.queue_no, u = ' data-u="' + b.uuid + '"';
+      return '<div class="dv-br' + (v ? ' void' : '') + '"><span class="q">' + q + '</span>' +
+        '<div class="it" data-act="billInfo"' + u + '><div class="l1">' + b.items.map(function (i) { return esc(i.name + '×' + i.qty) + (i.note ? ' <span class="dnote">📝 ' + esc(i.note) + '</span>' : ''); }).join(', ') + '</div>' +
+        '<div class="l2">' + billMeta(b) + '</div></div><span class="amt">' + money(b.total) + '</span>' +
+        '<span class="dv-ba">' + (v ? '' : (b.qr ? '<button class="btn out sm" data-act="qrBill"' + u + ' aria-label="ดู QR ของคิว ' + q + '">QR</button>' : '') + (prKinds().length ? '<button class="btn out sm" data-act="prBill"' + u + ' aria-label="พิมพ์บิลคิว ' + q + '">พิมพ์</button>' : '') + '<button class="btn danger sm" data-act="void"' + u + ' aria-label="ยกเลิกบิลคิว ' + q + '">ยกเลิก</button>') + '</span>' +
+        '<button class="mo" data-act="billInfo"' + u + ' aria-label="ดูบิลคิว ' + q + '">⋯</button></div>';
     }).join('');
     var seg = [['all', 'ทั้งหมด ' + bills.length], ['pending', 'รอส่ง ' + unsent.length], ['void', 'ยกเลิก ' + voids.length]].map(function (x) {
       return '<button class="' + (f === x[0] ? 'on' : '') + (x[0] === 'pending' && dayRej.length ? ' bad' : '') + '" data-act="dayFilter" data-v="' + x[0] + '">' + x[1] + '</button>';
@@ -1689,12 +1976,10 @@
     var stBox = '<section class="dv-st ' + st.c + '"><div class="t"><span class="ic">' + st.i + '</span><span>' + esc(st.t) + '</span></div><div class="d">' + esc(st.d) + '</div>' +
       (st.c === 'ok' ? '<div class="dv-chips"><div>รอส่ง<b>' + S.pending + '</b></div><div>ERP ไม่รับ<b>' + (S.rejected || 0) + '</b></div></div>' : '') +
       (st.a ? '<div class="dv-sa">' + st.a + '</div>' : '') + '</section>';
-    var close = '<div class="card dv-close"><h3>' + (isToday ? 'ปิดร้านวันนี้' : 'ปิดยอดวันที่ ' + esc(thDate(S.dayDate))) + '</h3><div class="muted">กดตอนเลิกขาย ก่อนนับเงิน</div>' +
-      '<ol class="dv-steps"><li class="' + (S.pending ? '' : 'done') + '"><span class="no">' + (S.pending ? '1' : '✓') + '</span>ส่งบิลเข้า ERP ให้ครบ</li>' +
-      '<li><span class="no">2</span>เทียบยอดเครื่องนี้กับ ERP</li><li><span class="no">3</span>นับเงินสดในแอป Event แล้วให้เจ้าของร้านยืนยัน</li></ol>' +
-      (heldHere().length ? '<div class="note bad"><b>มีบิลพักรอรับเงิน ' + heldHere().length + ' ใบ · ฿' + money(heldSum(heldHere())) + '</b><br>รับเงินหรือยกเลิกให้หมดก่อน จึงปิดยอดได้</div><button class="btn out lg" data-act="go" data-v="held">ดูบิลพัก</button>' : '') +
-      (S.token ? '<button class="btn pri dv-big" data-act="closeDay">' + (isToday ? 'ปิดยอดวันนี้' : 'ปิดยอดวันนี้ (' + esc(thDate(S.dayDate)) + ')') + '</button>' +
-        '<button class="btn out lg" data-act="syncNow"' + (S.syncing ? ' disabled' : '') + '>' + (S.syncing ? 'กำลังส่ง…' : 'ส่งข้อมูลตอนนี้') + '</button>'
+    var close = '<div class="card dv-close"><h3>' + (isToday ? 'ปิดร้านวันนี้' : 'ปิดยอดวันที่ ' + esc(thDate(S.dayDate))) + '</h3>' +
+      (heldHere().length ? '<div class="note bad"><b>มีบิลพักรอรับเงิน ' + heldHere().length + ' ใบ · ' + money(heldSum(heldHere())) + ' บาท</b><br>รับเงินหรือยกเลิกให้หมดก่อน จึงปิดยอดได้</div><button class="btn out lg" data-act="go" data-v="held">ดูบิลพัก</button>' : '') +
+      (S.token ? actBtn('close', 'btn pri dv-big', 'closeDay', isToday ? 'ปิดยอดวันนี้' : 'ปิดยอดวันที่ ' + esc(thDate(S.dayDate)), 'กดปุ่มเดียวตอนเลิกขาย ส่งบิลให้ด้วย', 'กำลังส่งบิลและเทียบยอด…', 'ซิงก์สำเร็จ ยอดตรงกัน') +
+        actBtn('sync', 'btn out lg', 'syncNow', S.syncing ? 'กำลังส่ง…' : 'ส่งข้อมูลตอนนี้', 'ใช้ระหว่างวัน ไม่ใช่การปิดยอด', 'กำลังส่งข้อมูล…', 'ซิงก์สำเร็จ')
         : '<button class="btn pri dv-big" data-act="go" data-v="login">ใส่ PIN เพื่อส่งข้อมูล</button>') + '</div>';
     var foot = '<div class="dv-foot"><span>ไม่มีเน็ตทั้งวัน?</span><a href="#" data-act="export">Export ไฟล์ส่งเจ้าของร้าน (' + (S.eventBillCount || 0) + ' บิล) ›</a></div>' +
       '<div class="dv-foot"><span>เครื่อง: ' + esc(S.device || '-') + '</span></div>';
@@ -1704,21 +1989,74 @@
 
   // ================================================================== การกด
   // กันกดซ้ำรัวๆ (10/12/2026): ปุ่มเดิมกดซ้ำเร็วเกินไปจะไม่ทำงาน — ปุ่มงานหนัก (จ่ายเงิน/ส่งข้อมูล/เปลี่ยนหน้า) เว้น 0.8 วิ
-  var SLOW = { hold: 1, holdOpen: 1, holdPrint: 1, holdCancel: 1, prGo: 1, prNext: 1, prTest: 1, prBill: 1, prBack: 1, closeDay: 1, note: 1, payOk: 1, pay: 1, pickEvent: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
-  var FAST = { cashKey: 1, pin: 1, cashAdd: 1 };   // ตัวเลข/แบงก์ ตั้งใจกดซ้ำได้ (แต่กันเด้งซ้ำจากนิ้วเดียว)
+  var SLOW = { hold: 1, holdOpen: 1, holdPrint: 1, holdCancel: 1, prGo: 1, prNext: 1, prTest: 1, prDrawer: 1, prBill: 1, prBack: 1, closeDay: 1, note: 1, payOk: 1, pay: 1, pickEvent: 1, look: 1, lookNow: 1, reloadPack: 1, reloadEvents: 1, syncNow: 1, export: 1, appUpdate: 1, nextBill: 1, go: 1, clear: 1, disc: 1, 'void': 1, editTop: 1, qrZoom: 1, guide: 1 };
+  var FAST = { cashKey: 1, pin: 1 };   // ตัวเลข ตั้งใจกดซ้ำได้ (แต่กันเด้งซ้ำจากนิ้วเดียว)
   var lastTap = { k: '', t: 0 };
+  // ---------- เต็มจออัตโนมัติ (25/12/2026)
+  // เบราว์เซอร์ยอมให้เต็มจอเฉพาะตอนมีการแตะ → เข้าเต็มจอที่การแตะครั้งแรก และกลับเข้าเองเมื่อหลุด (iPad หลุดทุกครั้งที่แป้นพิมพ์ขึ้น)
+  // S.full: 1 = อัตโนมัติ (ค่าเริ่มต้นของจอสัมผัส) · 0 = ปิด · จำใน kv 'full'
+  var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches), fullBad = 0;
+  // window.chrome = Chrome บนคอมที่จำลองจอโทรศัพท์ (DevTools) ไม่ใช่ Bluefy
+  // Bluefy (เบราว์เซอร์บน iPad/iPhone ที่มี Web Bluetooth): สั่งเต็มจอจากหน้าเว็บไม่ได้ผล ต้องใช้เมนู Enter Fullscreen ของแอปเอง → ไม่สั่ง แสดงวิธีแทน
+  function bluefy() { return !!navigator.bluetooth && !window.chrome && (/iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)); }
+  function fullAsk() { var h = document.documentElement; return bluefy() ? null : h.requestFullscreen || h.webkitRequestFullscreen; }
+  function fullOn() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function fullApp() { return navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches); }   // เปิดจากไอคอน = ไม่มีแถบเบราว์เซอร์อยู่แล้ว
+  function fullEnter() {
+    function no() { fullBad++; }
+    try { var p = fullAsk().call(document.documentElement); if (p && p.then) p.then(function () { fullBad = 0; }, no); } catch (e) { no(); }
+  }
+  function fullBtn() {
+    if (fullApp()) return '';
+    var ask = !!fullAsk(), t = !ask ? 'วิธีเปิดเต็มจอ' : 'เต็มจอ: ' + (S.full ? 'เปิด' : 'ปิด');
+    return '<button class="btn' + (ask ? (S.full ? ' fs-on' : ' fs-off') : '') + '" data-act="full"' + (ask ? ' aria-pressed="' + !!S.full + '"' : '') + ' aria-label="' + t + '" title="' + t + '">' + ICON.full + '<span class="lb">' + t + '</span></button>';
+  }
+  function fullToggle() {
+    if (!fullAsk()) { SW.fire({ title: 'วิธีเปิดเต็มจอ', confirmButtonText: 'รับทราบ', html: bluefy() ? '<p>เปิดหน้าตั้งค่าของแอป Bluefy แล้วกด <b>Enter Fullscreen</b></p>' : '<p>กดแชร์ แล้วเลือกเพิ่มไปยังหน้าจอโฮม จากนั้นเปิด POS จากไอคอน</p>' }); return; }
+    S.full = S.full ? 0 : 1; fullBad = 0; kvSet('full', S.full);
+    if (S.full && !fullOn()) fullEnter();
+    if (!S.full && fullOn()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    render();
+  }
+  document.addEventListener('click', function (ev) {
+    if (!S.full || fullOn() || fullApp() || !fullAsk() || fullBad > 2) return;
+    var t = ev.target, el = t.closest && t.closest('[data-act]'), a = el ? el.getAttribute('data-act') : '';
+    if (a === 'full' || a === 'export' || /^pr[A-Z]/.test(a)) return;   // ปุ่มพิมพ์ใช้สิทธิ์จากการแตะเปิดรายการบลูทูธ ห้ามแย่ง
+    if ((t.closest && t.closest('input, textarea, select, label')) || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;   // แป้นพิมพ์เปิดอยู่
+    fullEnter();
+  }, true);
+  // iPhone เต็มจอแต่เบราว์เซอร์ไม่บอกขอบบน (safe-area = 0) → หัวจอไปอยู่ใต้แถบนาฬิกา แตะไม่ติด (26/12/2026) · เว้นขอบบนเอง · ไม่ใช้กับ Chrome จำลองจอบนคอม
+  function topGap() {
+    var h = document.documentElement, g = 0;
+    if (/iPhone/.test(navigator.userAgent) && !window.chrome && innerHeight > innerWidth && innerHeight >= screen.height - 2) {
+      var p = document.createElement('div'); p.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden'; h.appendChild(p);
+      if (p.offsetHeight < 20) g = screen.height >= 812 ? 59 : 20;   // มีรอยบาก/เกาะ : จอปุ่มโฮม
+      h.removeChild(p);
+    }
+    if (g) h.style.setProperty('--safe-t', g + 'px'); else h.style.removeProperty('--safe-t');
+  }
+  ['resize', 'orientationchange', 'pageshow', 'fullscreenchange', 'webkitfullscreenchange'].forEach(function (n) { window.addEventListener(n, function () { setTimeout(topGap, 60); }); });
+  topGap();
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (n) {
+    document.addEventListener(n, function () {
+      document.documentElement.classList.toggle('fs-touch', fullOn() && TOUCH);
+      document.documentElement.classList.toggle('fs-ios', fullOn() && /iPhone/.test(navigator.userAgent) && !window.chrome);
+      if (!fullOn() && !TOUCH && S.full) { S.full = 0; kvSet('full', 0); if (S.view === 'day') render(); }   // คอม: กด Esc = เลิกเต็มจอ
+    });
+  });
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-act]');
     if (!el) return;
     var a = el.getAttribute('data-act');
     if (el.tagName === 'A') ev.preventDefault();
-    if (el.disabled || popupOpen()) return;
+    if (el.disabled || S.paying || popupOpen()) return;
     var d = el.dataset, now = Date.now(), key = a + '|' + (d.id || d.i || d.v || d.k || d.d || d.u || d.doc || '');
     var gap = SLOW[a] ? 800 : (FAST[a] ? 90 : 250);
     if (lastTap.k === key && now - lastTap.t < gap) return;
     if (SLOW[a] && lastTap.slow && now - lastTap.t < 400 && !(a === 'prGo' && lastTap.k.indexOf('prGo|') === 0)) return;   // กดปุ่มหนักคนละปุ่มติดกันเร็วๆ
     lastTap = { k: key, t: now, slow: !!SLOW[a] };
     switch (a) {
+      case 'full': fullToggle(); return;
       case 'go':
         if (d.v === 'day') { S.dayDate = today(); S.dayFilter = 'all'; loadDay().then(function () { go('day'); }); return; }
         if (d.v === 'events') { go('events'); loadEvents().then(render); return; }
@@ -1733,24 +2071,32 @@
         S.guideDoc = d.doc; go('guide');
         if (!S.guide) loadGuide().then(function () { if (S.view === 'guide') render(); });
         return;
-      case 'guideBack': go(S.guideBack || (S.pack ? 'open' : 'login')); return;
+      case 'guideBack': go(S.guideBack || (S.pack ? 'open' : 'login')); if (S.view === 'look') lookLoad(); return;
       case 'guideJump': var gs = document.getElementById('g' + d.i); if (gs) gs.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
       case 'reloadEvents': loadEvents().then(render); return;
+      case 'look': lookOpen(+d.id); return;
+      case 'lookNow': lookLoad(true); return;
+      case 'lookShift': lookDate(+d.d === 0 ? today() : addDays(S.look.date, +d.d)); return;
+      case 'lookFilter': S.look.f = d.v; render(); return;
+      case 'lookBill': var lb = (S.look.bills || []).filter(function (x) { return x.uuid === d.u; })[0]; if (lb) billInfo(lb, true); return;
       case 'pickEvent':
         var id = +d.id;
-        var hn = heldHere().length, lose = S.cart.length && !S.hold, why = [];
-        if (lose) why.push('มีบิลที่ยังไม่จ่ายค้างอยู่ — เปลี่ยนงานจะล้างบิลนี้');
-        if (hn) why.push('งานเดิมมีบิลพักรอรับเงิน ' + hn + ' ใบ — ยังเก็บไว้ให้ ต้องกลับมาที่งานเดิมเพื่อรับเงิน');
-        (why.length && id !== S.eventId ? ask('เปลี่ยนงาน?', why.join('<br>'), 'เปลี่ยนงาน', true) : Promise.resolve(true)).then(function (yes) {
+        var hn = heldHere().length, evn = S.events.filter(function (x) { return x.id === id; })[0] || {}, why = [];
+        if (S.pack) why.push('บิลที่ขายต่อจากนี้จะเข้ายอดของงานนี้ · ถ้าจะดูยอดอย่างเดียว ให้กด "ดูยอด"');
+        if (S.cart.length && !S.hold) why.push('รายการที่กดค้างไว้ยังไม่จ่ายของงานเดิม เก็บไว้ให้ กลับไปงานเดิมแล้วขายต่อได้');
+        if (hn) why.push('งานเดิมมีบิลพักรอรับเงิน ' + hn + ' ใบ ยังเก็บไว้ให้ ต้องกลับไปที่งานเดิมเพื่อรับเงิน');
+        (S.pack && id !== S.eventId ? ask('ย้ายเครื่องนี้ไปขายงาน ' + esc(evn.name || '') + '?', why.join('<br>'), 'ย้ายมาขาย') : Promise.resolve(true)).then(function (yes) {
         if (!yes) return;
         // บิลพักที่เปิดอยู่: เก็บกลับเข้ารายการก่อนเปลี่ยนงาน
         return (id !== S.eventId && S.hold && S.cart.length ? holdSave(S.hold.name) : Promise.resolve()).then(function () {
         var was = S.eventId;   // loadPack เปลี่ยน S.eventId ให้แล้วตอนโหลดเสร็จ จึงต้องจำงานเดิมไว้ก่อน
         toast('กำลังโหลดเมนูของงาน…');
-        return loadPack(id, true).catch(function (e) {
+        // เก็บรายการที่กดค้างของงานเดิมลงเครื่องก่อน แล้วค่อยเปลี่ยนงาน (แอปปิดกลางทางก็ไม่หาย)
+        return (id !== was ? cartKeep(was) : Promise.resolve()).then(function () { return loadPack(id, true); }).catch(function (e) {
           return loadPack(id, false).then(function () { toast('ใช้เมนูที่เก็บไว้ในเครื่อง (' + e.message + ')', true); });
         }).then(function () {
-          if (id !== was) { S.cart = []; S.disc = null; S.hold = null; }
+          if (id !== was) return cartKeep(was).then(function () { return cartTake(id); });
+        }).then(function () {
           if (!S.hold) S.cart = S.cart.filter(function (l) { return S.menuById[l.menu_id]; });
           saveCart(); S.cat = 'ALL'; go('open'); afterRenderSell();
         });
@@ -1758,8 +2104,7 @@
         });
         return;
       case 'reloadPack':
-        toast('กำลังโหลดเมนู/ราคาใหม่…');
-        loadPack(S.eventId, true).then(function () { toast('โหลดเมนู/ราคาใหม่แล้ว'); render(); if (S.view === 'open') afterRenderSell(); }, function (e) { toast(e.message, true); });
+        reloadPack();
         return;
       case 'cat': S.cat = d.id === 'ALL' ? 'ALL' : +d.id; render(); afterRenderSell(); return;
       case 'add': addMenu(+d.id); afterRenderSell(); return;
@@ -1784,19 +2129,16 @@
       case 'pay':
         var ch = S.pack.channels.filter(function (c) { return c.id === +d.id; })[0];
         if (!ch || !S.cart.length) return;
-        S.pay = { channel: ch, recv: 0, mode: 'zero', adds: {} };   // เริ่ม 0 ทุกครั้ง (11/12/2026)
+        S.pay = { channel: ch, recv: 0, mode: 'zero' };   // เริ่ม 0 ทุกครั้ง (11/12/2026)
         go(ch.kind === 'CASH' ? 'cash' : ch.kind === 'PROMPTPAY' ? 'qr' : 'other'); return;
-      case 'cashQuick': S.pay.recv = +d.v; S.pay.mode = 'quick'; S.pay.adds = {}; render(); return;
-      case 'cashAdd':   // แบงก์/เหรียญ: บวกต่อกัน (กดครั้งแรกเริ่มนับจาก 0) + นับใบ
-        if (S.pay.mode !== 'add') { S.pay.recv = 0; S.pay.adds = {}; }
-        S.pay.recv = Math.min(999999, r2(S.pay.recv + (+d.v))); S.pay.adds[d.v] = (S.pay.adds[d.v] || 0) + 1; S.pay.mode = 'add'; render(); return;
+      case 'cashQuick': S.pay.recv = +d.v; S.pay.mode = 'quick'; render(); return;
       case 'cashKey':
-        if (d.k === 'ล้าง') { S.pay.recv = 0; S.pay.mode = 'zero'; S.pay.adds = {}; }
-        else if (d.k === '⌫') { S.pay.recv = S.pay.mode === 'key' ? Math.floor(S.pay.recv / 10) : 0; S.pay.mode = 'key'; S.pay.adds = {}; }
+        if (d.k === 'ล้าง') { S.pay.recv = 0; S.pay.mode = 'zero'; }
+        else if (d.k === '⌫') { S.pay.recv = S.pay.mode === 'key' ? Math.floor(S.pay.recv / 10) : 0; S.pay.mode = 'key'; }
         else {
           if (S.pay.mode !== 'key') S.pay.recv = 0;
-          var nv = Math.floor(S.pay.recv) * (d.k === '00' ? 100 : 10) + (d.k === '00' ? 0 : +d.k);
-          S.pay.recv = Math.min(999999, nv); S.pay.mode = 'key'; S.pay.adds = {};
+          var nv = Math.floor(S.pay.recv) * 10 + (+d.k);
+          S.pay.recv = Math.min(999999, nv); S.pay.mode = 'key';
         }
         render(); return;
       case 'payOk': confirmPay(); return;
@@ -1812,6 +2154,10 @@
           .catch(function () {}).then(function () { location.reload(); });
         });
         return;
+      case 'billInfo':
+        var bi = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (bi) billInfo(bi); return;
+      case 'qrBill':
+        var qb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (qb && qb.qr) qrHistory(qb); return;
       case 'qrZoom':
         SW.fire({ imageUrl: S.pack.promptpay.image || '', imageAlt: 'QR ของร้าน', showConfirmButton: false, showCloseButton: true, width: 'auto', padding: '10px', customClass: { popup: 'gd-swal qrpop' } });
         return;
@@ -1825,17 +2171,22 @@
         return;
       case 'prTest': S.doneFrom = ''; prStart(prKinds(), prSample(), true); return;
       case 'prBill':
-        var pb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (!pb) return;
-        S.done = pb; S.doneFrom = 'day'; S.prNext = null; S.prHint = false; go('done'); return;
+        var pb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (pb) openPrint(pb); return;
       case 'prBack': S.prNext = null; if (S.doneFrom === 'held') { loadHeld().then(function () { go('held'); }); return; } S.dayDate = S.done.sale_date; loadDay().then(function () { go('day'); }); return;
       case 'prReload': location.reload(); return;
-      case 'prStep': S.pr[d.k] = Math.max(0, Math.min(240, S.pr[d.k] + +d.v)); kvSet('printer', S.pr); render(); return;
-      case 'prSet': S.pr[d.k] = +d.v; S.prNext = null; kvSet('printer', S.pr); render(); return;
+      case 'prDrawer':
+        if (d.v === 'next') {
+          if (ble.busy) { toast('กำลังส่งอยู่ รอสักครู่แล้วกดอีกครั้ง', true); return; }
+          S.pr.dp = (S.pr.dp + 1) % KICKS.length; prSave(); render();
+        }
+        drawerTest(); return;
+      case 'prStep': S.pr[d.k] = Math.max(0, Math.min(240, S.pr[d.k] + +d.v)); prSave(); render(); return;
+      case 'prSet': S.pr[d.k] = +d.v; S.prNext = null; prSave(); render(); return;
       case 'prView':
         SW.fire({ title: 'ตัวอย่างใบ ' + S.pr.w + ' มม.', width: 760, confirmButtonText: 'ปิด', customClass: { popup: 'gd-swal' },
           html: '<div class="pr-prev">' + prKinds().map(function (k) { return '<div>' + slip(k, prSample()) + '</div>'; }).join('') + '</div>' });
         return;
-      case 'syncNow': sync(true).then(render); render(); return;
+      case 'syncNow': syncNow(); return;
       case 'export': exportFile(); return;
       case 'closeDay': closeDay(); return;
       case 'dayFilter':
@@ -1860,20 +2211,24 @@
     loadGuide();
     if (document.fonts) [400, 600, 700].forEach(function (w) { document.fonts.load(w + " 20px 'Noto Sans Thai'", 'กA1฿').catch(function () {}); });
     openDB().then(function () {
-      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync'), kvGet('attn'), kvGet('printer')]);
+      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync'), kvGet('attn'), kvGet('printer'), kvGet('prof'), kvGet('full'), kvGet('carts')]);
     }).then(function (r) {
       S.token = r[0] || ''; S.device = r[1] || ''; S.base = r[2] || ''; S.events = r[4] || [];
       if (r[6]) { S.lastSync = r[6].at; S.lastSyncMsg = r[6].msg; }
       S.attn = r[7] || {};
+      prof = r[9] || {}; S.full = r[10] == null ? (TOUCH ? 1 : 0) : r[10];
+      if (r[8] && r[8].v !== 2) { r[8].v = 2; r[8].dr = 0; if (r[8].sm !== 1) r[8].sm = 2; }   // รุ่นก่อน 20261225d: ใช้แบบลื่นและปิดลิ้นชักไว้ก่อน
+      if (!r[8] && prMode() === 'ble') S.pr.on = 1;   // เครื่องใหม่ที่พิมพ์ตรงได้ → เปิดไว้เลย
       if (r[8]) for (var pk in S.pr) if (r[8][pk] != null) S.pr[pk] = r[8][pk];
       if (r[8] && r[8].tail === 1 && r[8].tr == null) S.pr.tr = 64;   // เคยเลือก "สั้นลง 7 มม." ในรุ่น f
       if (!r[8] || r[8].lang == null) S.pr.w = 58;   // ยังไม่เคยตั้งในรุ่นที่รองรับยี่ห้อทั่วไป → ส่วนมาก 58 มม.
       bleInit();
+      cartsLoad(r[11]);
       var evId = r[3] || 0, cart = r[5];
       return countPending().then(loadHeld).then(function () {
         if (!evId) return null;
         return loadPack(evId, false).then(function () {
-          if (!cart || cart.event_id !== evId) return;
+          if (!cart || cart.event_id !== evId) return S.carts[evId] ? cartTake(evId) : null;   // แอปปิดระหว่างย้ายงาน
           if (cart.hold) {   // บิลพักที่เปิดค้างไว้ · ไม่อยู่ในรายการพักแล้ว = รับเงิน/ยกเลิกไปแล้ว ไม่เอากลับมา
             if (!S.held.some(function (b) { return b.uuid === cart.hold.uuid; })) return;
             S.hold = cart.hold; S.cart = cart.cart || [];
