@@ -95,7 +95,7 @@ a { color: var(--teal); text-decoration: none; }
 /* จ่ายเงิน */
 .pay { flex: 1; display: flex; gap: 28px; padding: 24px 32px calc(20px + var(--safe-b)); }
 .pay-qr { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 24px calc(16px + var(--safe-b)); background: #fff; }
-.qrbox { width: min(400px, 46vh); height: min(400px, 46vh); padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.qrbox { width: min(400px, 46vh, 88vw); height: min(400px, 46vh, 88vw); padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
 .qrbox svg { width: 100%; height: 100%; display: block; }
 .qrimg { height: min(480px, 52vh); max-width: 100%; display: flex; align-items: center; justify-content: center; }
 .qrimg img { max-height: 100%; max-width: 100%; object-fit: contain; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
@@ -178,6 +178,8 @@ tr.void td { color: var(--muted); text-decoration: line-through; }
 .gd-swal .tp-qty { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 10px; }
 .gd-swal .field select, .gd-swal .field input { width: 100%; }
 .gd-swal .swal2-validation-message { font-size: 16px; }
+.qrhist .qrbox { width: min(320px, 70vw, 46vh); height: min(320px, 70vw, 46vh); margin: 0 auto 8px; }
+.qrhist .swal2-html-container { text-align: center; } .qrhist .note { margin-top: 12px; }
 .qrpop img.swal2-image { max-width: 92vw; max-height: 86vh; margin: 0; border-radius: 12px; }
 .gd-toast { font-family: inherit !important; }
 .gd-toast .swal2-title { font-size: 16px !important; }
@@ -476,13 +478,6 @@ button, input, select, textarea { font-family: inherit; }
 .dv-seg button { border: 0; background: transparent; padding: 8px 14px; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--muted); }
 .dv-seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); } .dv-seg button.bad { color: var(--red); }
 .dv-bills .empty { padding: 24px 18px; }
-.dv-br { display: grid; grid-template-columns: 54px 56px minmax(0, 1fr) 120px 80px 96px 84px; gap: 6px; align-items: center; padding: 10px 18px; border-bottom: 1px solid #F1EBE1; font-size: 16px; }
-.dv-br:last-child { border-bottom: 0; }
-.dv-br .q { width: 44px; height: 44px; border-radius: 12px; background: #F6F1E9; display: grid; place-items: center; font-weight: 700; font-size: 19px; }
-.dv-br .tm, .dv-br .ch { color: var(--muted); font-size: 15px; }
-.dv-br .it { display: flex; flex-direction: column; gap: 2px; } .dv-br .it .sm { font-size: 13px; color: var(--muted); } .dv-br .it .promo { color: var(--teal-ink); }
-.dv-br .amt { text-align: right; font-weight: 700; font-size: 18px; padding-right: 8px; }
-.dv-br.void .q, .dv-br.void .it, .dv-br.void .amt, .dv-br.void .tm, .dv-br.void .ch { opacity: .5; } .dv-br.void .amt { text-decoration: line-through; }
 .dv-st { border-radius: 18px; padding: 18px 20px; border: 2px solid; display: flex; flex-direction: column; gap: 6px; }
 .dv-st.ok { background: #E6F4EC; border-color: #9BD3B0; color: #17603A; }
 .dv-st.warn { background: var(--warn-bg); border-color: #F0C49F; color: var(--warn-ink); }
@@ -495,14 +490,10 @@ button, input, select, textarea { font-family: inherit; }
 .dv-sa .btn { width: 100%; margin-top: 8px; background: #fff; border: 2px solid currentColor; color: inherit; height: 52px; font-size: 17px; }
 .dv-close { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
 .dv-close h3 { margin: 0; font-size: 22px; }
-.dv-steps { list-style: none; padding: 0; margin: 4px 0 6px; display: flex; flex-direction: column; gap: 10px; }
-.dv-steps li { display: flex; gap: 12px; align-items: center; font-size: 16px; }
-.dv-steps .no { width: 30px; height: 30px; border-radius: 50%; background: #F6F1E9; display: grid; place-items: center; font-weight: 700; flex: none; }
-.dv-steps .done .no { background: #E6F4EC; color: #17603A; }
 .btn.dv-big { height: 76px; font-size: 24px; border-radius: 16px; }
 .dv-foot { display: flex; justify-content: space-between; align-items: center; font-size: 15px; color: var(--muted); gap: 10px; }
 .dv-foot a { font-weight: 600; }
-@media (max-width: 1100px) { .dv-body { grid-template-columns: 1fr; } .dv-right { position: static; } .dv-br { grid-template-columns: 50px 50px minmax(0,1fr) 90px 70px 90px 80px; } }
+@media (max-width: 1100px) { .dv-body { grid-template-columns: 1fr; } .dv-right { position: static; } }
 /* 17/12/2026 Sun: บิลเกิน 10 รายการ → เลื่อนขึ้นลงในกล่อง (สูงประมาณ 10 แถว) */
 .dv-list.scroll { max-height: 650px; max-height: min(650px, max(300px, calc(100dvh - 470px))); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #C9B9A3 transparent; }
 .dv-list.scroll::-webkit-scrollbar { width: 10px; } .dv-list.scroll::-webkit-scrollbar-thumb { background: #C9B9A3; border-radius: 10px; border: 2px solid #fff; }
@@ -518,15 +509,15 @@ button, input, select, textarea { font-family: inherit; }
 .pr-sts { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .pr-st { display: flex; justify-content: space-between; gap: 10px; font-size: 18px; }
 .pr-st .ok { color: #17603A; } .pr-st .no { color: var(--warn-ink); } .pr-st .bad { color: var(--red); }
-.pr-conf { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
-.pr-conf h3 { margin: 0; font-size: 20px; }
-.pr-set { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 16px; }
-.pr-set .dv-seg button { min-height: 44px; } .pr-set .dv-seg button.on { background: var(--teal); color: #fff; }
+.pr-conf { padding: 14px 16px; display: flex; flex-direction: column; gap: 5px; }
+.pr-conf h3 { margin: 0 0 4px; font-size: 18px; } .pr-conf h3 small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.pr-conf .btn.lg { height: 40px; font-size: 14px; border-radius: 10px; } .pr-conf .pr-two { gap: 8px; margin-top: 3px; } .pr-conf .note { margin: 0; }
+.pr-set { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
+.pr-set .dv-seg { padding: 2px; } .pr-set .dv-seg button { min-height: 32px; padding: 4px 10px; font-size: 13px; } .pr-set .dv-seg button.on { background: var(--teal); color: #fff; }
 .pr-prev { display: flex; gap: 16px; justify-content: center; align-items: flex-start; background: #DAD3C7; padding: 16px; border-radius: 12px; }
 .pr-prev > div { zoom: .56; }
-.dv-ba { display: flex; flex-direction: column; gap: 6px; } .dv-br .it .pr-miss { color: var(--warn-ink); font-weight: 600; }
 @media (max-width: 1000px) { .done-pr { grid-template-columns: 1fr; } }
-.pr-step b { min-width: 84px; align-self: center; text-align: center; font-size: 16px; } .pr-step button { min-width: 52px; font-size: 22px; }
+.pr-step b { min-width: 84px; align-self: center; text-align: center; font-size: 14px; } .pr-set .pr-step button { min-width: 44px; font-size: 18px; }
 .pr-two.pr-big { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .pr-big .btn { height: 140px; font-size: 27px; border-radius: 18px; flex-direction: column; gap: 4px; white-space: normal; } .pr-big small { font-size: 15px; font-weight: 400; }
 .btn.pr-ok { background: #E3F1E8; color: #17603A; border-color: #9CCBB0; }
@@ -549,3 +540,157 @@ button, input, select, textarea { font-family: inherit; }
 .hd-a { flex: none; width: 210px; display: flex; flex-direction: column; gap: 8px; } .hd-a .row .btn { padding: 0 8px; }
 .hd-pop { max-height: 260px; overflow-y: auto; margin-top: 12px; text-align: left; }
 @media (max-width: 800px) { .hd { flex-wrap: wrap; } .hd-a { width: 100%; } }
+html.fs-touch .top { padding-left: 68px; }   /* เว้นที่ให้ปุ่มปิดเต็มจอที่ iPad วางไว้มุมซ้ายบน */
+/* 25/12/2026 Sun: ลดที่ว่างแถบล่าง · iPad เว้นขอบล่างให้ขีดโฮม 20px อยู่แล้ว ใช้แค่ส่วนที่จำเป็น และไม่เว้นซ้ำในเนื้อหาที่มีแถบล่างต่อท้าย */
+:root { --foot-b: max(0px, calc(var(--safe-b) - 14px)); }
+.gbar { padding: 5px 18px calc(5px + var(--foot-b)); }
+.foot { padding: 8px 16px calc(6px + var(--foot-b)); }
+.page:not(:last-child), .dv-body:not(:last-child), .done-pr:not(:last-child) { padding-bottom: 14px; }
+/* 25/12/2026 Sun: โทรศัพท์ (กว้างไม่เกิน 640px) — หัวจอแถวบน: ชื่อหน้ากับปุ่มหลัก · แถวล่าง: เครื่องมือ/สถานะ · แถวบิลและแถบล่างไม่ล้นจอ */
+@media (max-width: 640px) {
+  .top { min-height: 0; flex-wrap: wrap; gap: 8px; padding: calc(8px + var(--safe-t)) 12px 8px; }
+  .top > .grow { flex: 1 1 0; min-width: 0; }
+  .top h1, .top .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .top h1 { font-size: 18px; line-height: 1.35; }
+  .top .btn { height: 42px; padding: 0 12px; font-size: 14px; white-space: nowrap; flex-shrink: 0; }
+  .top #pill { order: 5; flex: 0 0 100%; min-width: 0; } .top #pill .pill { white-space: normal; }
+  .dv-top .dv-ib { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 4px; gap: 5px; font-size: 13px; } .dv-ib svg { width: 16px; height: 16px; flex: none; }
+  .dv-top::before { content: ''; order: 2; flex: 0 0 100%; height: 0; } .top.dv-top { row-gap: 4px; } .dv-top .dv-ib { order: 3; }
+  .guide-toc .btn, .guide-toc a, .guide-toc button { height: auto; min-height: 42px; white-space: normal; text-align: left; max-width: 100%; } .guide-sec { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+  .v2 .bank { font-size: 22px; } .v2 .bank.d1000 { font-size: 19px; }
+  .page, .dv-body { padding-left: 12px; padding-right: 12px; }
+  .dv-left > .row > .small { display: none; } .dv-days { flex: 1; } .dv-days div { flex: 1; justify-content: center; padding: 0 8px; font-size: 18px; white-space: nowrap; } .dv-days button { flex: none; }
+  .dv-bh { flex-wrap: wrap; padding: 12px; } .dv-bh > .grow { flex: 1 0 100%; } .dv-seg { flex: 1; } .dv-bh .dv-seg button { flex: 1; padding: 8px 6px; white-space: nowrap; }
+  .gbar { padding-left: 10px; padding-right: 10px; gap: 6px; } .gbar > .b { display: none; } .gbar .btn { height: 42px; padding: 0 8px; font-size: 13px; white-space: nowrap; } .gbar .small { font-size: 11px; }
+}
+@media (max-width: 380px) { .gbar { gap: 4px; padding-left: 8px; padding-right: 8px; } .gbar .btn { padding: 0 5px; font-size: 12px; } .gbar .small { font-size: 10px; } }
+/* 25/12/2026 Sun: การ์ดงาน 3 บรรทัด (ชื่อ · วันที่ · สถานที่) · สถานะปกติ = เขียว · ปุ่มเต็มจอ เปิด = เขียวอ่อน ปิด = ส้มอ่อน · โทรศัพท์ใช้ไอคอนที่แถบล่าง */
+.ev-m { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; } .ev-m .d { font-size: 16px; } .ev-m .l { font-size: 15px; color: var(--muted); }
+.ev-s { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; } .ev-s .pill { justify-content: center; white-space: nowrap; } .ev-s .c { font-size: 13px; color: var(--muted); }
+.pill.live, .pill.ok { background: #DDF3E4; color: #14532D; }
+.gbar .btn.fs-on { background: #DDF3E4; border-color: #9BD3B0; color: #14532D; } .gbar .btn.fs-off { background: var(--warn-bg); border-color: #F0C49F; color: var(--warn-ink); }
+.gbar .btn svg { flex: none; width: 20px; height: 20px; }
+@media (max-width: 640px) {
+  :root { --muted: #574B40; --line: #E0D2BC; --line2: #CDBB9F; }
+  .top .sub { color: rgba(255,255,255,.92); }
+  .gbar { gap: 8px; } .gbar .lb { display: none; } .gbar .btn { width: 52px; height: 44px; padding: 0; } .gbar .btn svg { width: 24px; height: 24px; } .gbar .small { font-size: 12px; }
+}
+/* 25/12/2026 Sun: ปุ่มกลับทรงเดียวกับป้ายส่งข้อมูล สีแดงเลือดหมูขอบทอง · โทรศัพท์: อยู่แถวล่างเดียวกับป้าย · สีข้อความในการ์ดงาน */
+.top .btn.bk { position: relative; height: 42px; padding: 0 18px 0 12px; border-radius: 999px; background: #8B0000; color: #fff; border: 2px solid var(--gold-l); font-weight: 700; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.top .btn.bk:active { background: #650000; } .top .btn.bk::after { content: ''; position: absolute; inset: -6px; }
+.ev-m .t { color: #8B0000; } .ev-m .d, .ev-m .l { display: flex; align-items: center; gap: 6px; } .ev-m .d svg, .ev-m .l svg { flex: none; }
+.ev-m .d { color: #1D4F86; font-weight: 600; } .ev-m .l { color: #0B6B4F; font-weight: 600; } .ev-m .l.no { color: var(--muted); font-weight: 400; } .ev-s .c { color: #7A5A12; font-weight: 700; }
+@media (max-width: 640px) {
+  .top .btn.bk { height: 36px; padding: 0 14px 0 8px; font-size: 14px; }
+  .top:not(.dv-top):has(.bk) > .grow { flex: 0 0 100%; } .top:has(.bk) #pill { flex: 1 1 0; align-self: center; } .top:not(.dv-top) .bk { order: 6; align-self: flex-end; }
+  .top:has(.bk) #pill .pill { min-height: 36px; }
+  html.fs-touch .top { padding-left: 12px; }
+}
+/* 25/12/2026 Sun: การ์ดเตรียมเปิดร้าน — ซ้าย 1 บรรทัด ขวาได้ 2 บรรทัด มีสีตามความหมาย */
+table.t.rd td { padding: 10px 4px; vertical-align: middle; border-bottom: 1px solid var(--line); } table.t.rd tr:last-child td { border-bottom: 0; }
+table.t.rd td:first-child { white-space: nowrap; color: var(--ink); width: 1%; padding-right: 14px; } table.t.rd td:last-child { text-align: right; overflow-wrap: anywhere; line-height: 1.35; }
+.rd b { font-size: 16px; } .rd small { display: block; font-size: 14px; color: var(--muted); }
+.rd .c-blue b { color: #1D4F86; } .rd .c-green b { color: #0B6B4F; } .rd .c-red b { color: #8B0000; } .rd .c-gold b { color: #7A5A12; } .rd .c-warn b { color: var(--warn-ink); } .rd .c-off b { color: var(--muted); }
+/* 25/12/2026 Sun: ปุ่มโหลดข้อมูลจากส่วนกลาง — ไอคอนหมุนและแถบวิ่งระหว่างโหลด */
+.btn.ld { position: relative; overflow: hidden; } .ld-in { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; } .ld-in svg { width: 20px; height: 20px; flex: none; }
+.btn.ld.ld-on { opacity: 1; border-color: var(--gold); color: #650000; background: #fff; } .ld-on svg { animation: ldSpin 1s linear infinite; }
+.ld-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left; background: linear-gradient(90deg, #F6E3B4, #E4C46A); animation: ldFill 3s ease-out both; }
+.btn.ld.ld-ok { background: #DDF3E4 !important; border-color: #9BD3B0 !important; color: #14532D !important; }
+.dv-top .btn.ld-on { background: rgba(255,255,255,.12) !important; color: #fff !important; } .dv-top .ld-bar { background: rgba(228,196,106,.45); }
+@keyframes ldSpin { to { transform: rotate(360deg); } } @keyframes ldFill { from { transform: scaleX(0); } to { transform: scaleX(.94); } }
+@media (max-width: 640px) { .dv-top .ld-in { gap: 5px; } .dv-top .ld-in svg { width: 16px; height: 16px; } }
+@media (prefers-reduced-motion: reduce) { .ld-on svg { animation-duration: 4s; } }
+/* 25/12/2026 Sun: หน้าขาย — ปุ่มหัวจอทรงมนทุกปุ่ม · เลขคิวเป็นป้ายมน · การ์ดเมนูกระชับ · เมนูที่อยู่ในบิลขอบแดงเลือดหมู 2px */
+.top .btn { border-radius: 999px; }
+.q-next { display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(228,196,106,.7); background: rgba(0,0,0,.22); white-space: nowrap; }
+.q-next .sub { font-size: 14px; color: #fff !important; } .q-next b { font-size: 24px; }
+.top .btn.sum { gap: 8px; padding: 0 18px 0 14px; } .top .btn.sum svg { flex: none; }
+.mcard { height: auto; min-height: 76px; justify-content: flex-start; } .mcard .mbody { gap: 2px; padding: 8px 12px 10px; } .mcard:not(.has-img) { padding: 4px 2px; }
+.mcard.has-img .n { min-height: 0; } .mcard .p b { line-height: 1.3; }
+.mcard { position: relative; } .mcard.in { border-color: #8B0000; } .mcard.in::after { content: ''; position: absolute; inset: -1px; z-index: 3; border: 3px solid #8B0000; border-radius: inherit; pointer-events: none; }
+@media (max-width: 640px) {
+  .q-next { order: 6; height: 36px; padding: 0 12px; gap: 6px; align-self: flex-end; } .q-next .sub { font-size: 13px; } .q-next b { font-size: 21px; }
+  .top .btn.sum { padding: 0 14px 0 10px; } .top .btn.sum svg { width: 24px; height: 24px; }
+}
+@media (max-width: 400px) { .top .btn.sum { padding: 0 16px; } .top .btn.sum .lb { display: none; } }
+/* 25/12/2026 Sun: หน้าต่างท็อปปิ้ง — ชื่อ 1 บรรทัด ราคา 1 บรรทัด · iPad แถวละ 3 · โทรศัพท์รูปเล็กลง ไม่มีตัวย่อ */
+.gd-swal .opts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.opt { justify-content: flex-start; padding: 8px 12px; } .opt .othumb { margin-right: 4px; }
+.opt.on { border-width: 1px; box-shadow: inset 0 0 0 1px var(--teal); } .otx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; } .onm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .otx b { font-size: 16px; color: var(--teal); }
+@media (max-width: 640px) {
+  .gd-swal .opts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+  .opt { min-height: 50px; padding: 5px 12px; border-radius: 12px; font-size: 16px; } .opt .othumb.ph { display: none; } .opt .othumb { width: 36px; height: 36px; } .otx b { font-size: 15px; }
+  .gd-swal .tp-img { height: 96px; margin-bottom: 6px; } .gd-swal .swal2-html-container { margin: 6px 14px 0; } .gd-swal .swal2-actions { padding: 0 14px; margin-top: 12px; }
+  .gd-swal .swal2-title { font-size: 21px; padding-top: 14px; } .gd-swal .tp-sub { font-size: 14px; } .gd-swal .swal2-actions button { height: 52px; }
+}
+/* 25/12/2026 Sun: เอาแถวธนบัตร/เหรียญออก → แป้นตัวเลขยืดเต็มการ์ดในจอแนวนอน */
+@media (min-width: 901px) and (orientation: landscape) { .cashpay.v2 .keypad { flex: 1; max-height: 500px; grid-auto-rows: minmax(70px, 1fr); } .cashpay.v2 .keypad button { height: auto; } }
+/* 25/12/2026 Sun: กล่องทอนลูกค้าพื้นอ่อน ตัวหนังสือเข้ม เล็กลง · โทรศัพท์ย่อยอดชำระ/รับมา · ปุ่มยืนยันมีแอนิเมชัน 1 วินาที */
+.v2 .resbox.ok { background: #E6F6EE; color: #0B5239; border: 1.5px solid #A7DCC2; box-shadow: none; padding: 14px 18px; } .v2 .resbox.ok .v { color: #064E3B; } .v2 .resbox .v { font-size: 56px; }
+.v2 .gobtn { position: relative; overflow: hidden; } .go-in { position: relative; display: inline-flex; align-items: center; gap: 10px; } .go-in svg { width: 26px; height: 26px; animation: ldSpin .8s linear infinite; }
+.go-bar { position: absolute; inset: 0; transform-origin: left; background: #0F6B4B; animation: goFill 1s linear both; } @keyframes goFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (max-width: 640px) {
+  .v2 .sumcard .r { padding: 6px 14px; min-height: 44px; } .v2 .sumcard .r b { font-size: 23px; } .v2 .sumcard .r span { font-size: 15px; flex-direction: row; align-items: baseline; gap: 8px; } .v2 .sumcard .r span small { font-size: 13px; }
+  .v2 .sumcard .clr { height: 34px; padding: 0 12px; font-size: 14px; }
+  .v2 .resbox { padding: 12px 14px; border-radius: 16px; } .v2 .resbox.ok, .v2 .resbox.short { padding: 8px 14px; } .v2 .resbox.wait { padding: 14px; } .v2 .resbox .t { font-size: 16px; } .v2 .resbox .v { font-size: 36px; }
+  .v2 .gobtn { height: 68px; font-size: 20px; }
+}
+/* 25/12/2026 Sun: ไม่มีสัญลักษณ์บาท · ยอดชำระ/รับมาสีน้ำเงินเข้ม · ปุ่มล้างอยู่ในแป้นตัวเลข · ปุ่มยืนยันตัวใหญ่ขึ้น */
+.v2 .sumcard .r b { color: #12306B; } .v2 .sumcard .r.recv.empty b { color: #B6C2D9; }
+.cashpay.v2 .keypad .kclr { font-size: 22px; color: #A32014; background: #FDF1EF; border-color: #EFC9C3; box-shadow: 0 2px 0 #EFC9C3; padding-top: 0; }
+.cashpay.v2 .gobtn { font-size: 30px; } .cashpay.v2 .gobtn:disabled { font-size: 22px; } .big-amt small { font-size: .4em; font-weight: 600; }
+@media (max-width: 640px) { .cashpay.v2 .gobtn { font-size: 27px; } .cashpay.v2 .gobtn:disabled { font-size: 20px; } }
+
+/* หน้า QR บนโทรศัพท์ (25/12/2026): ปุ่มเต็มแถว ปุ่มยืนยันอยู่บน ข้อความไม่โดนตัด */
+@media (max-width: 640px) { .pay-qr > .row { flex-direction: column-reverse; gap: 10px; } .pay-qr > .row .btn { width: 100% !important; flex: none; } }
+/* 26/12/2026 Sun: แถวบิล 2 บรรทัดทุกแถว (แบบ B) · iPad/คอม ปุ่มแนวนอน · โทรศัพท์ปุ่ม ⋯ */
+.dv-br { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 6px 14px; min-height: 62px; border-bottom: 1px solid #F1EBE1; }
+.dv-br:last-child { border-bottom: 0; } .dv-br .mo { display: none; }
+.dv-br .q { width: 44px; height: 40px; border-radius: 10px; background: #F6F1E9; display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+.dv-br .it { min-width: 0; cursor: pointer; } .dv-br .l1, .dv-br .l2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-br .l1 { font-size: 16px; font-weight: 600; line-height: 1.5; } .dv-br .l2 { font-size: 13.5px; line-height: 1.5; }
+.l2 { color: var(--muted); } .l2 span { font-weight: 600; } .l2 .c { color: #7A5A12; } .l2 .p { color: #1D4F86; } .l2 .s { color: #0B6B4F; } .l2 .n { color: var(--warn-ink); } .l2 .x { color: var(--red); }
+.dv-br .amt { font-weight: 700; font-size: 19px; text-align: right; min-width: 52px; }
+.dv-ba { display: flex; gap: 6px; justify-content: flex-end; width: 200px; } .dv-ba .btn { height: 44px; padding: 0 10px; white-space: nowrap; }
+.dv-br.void .q, .dv-br.void .l1, .dv-br.void .amt { opacity: .5; } .dv-br.void .amt { text-decoration: line-through; }
+.binfo .l2 { font-size: 15px; line-height: 1.6; } .binfo .bi-l { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 10px 0 4px; padding: 6px 0; max-height: 40vh; overflow-y: auto; }
+.bi-l > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 17px; } .bi-l small { display: block; font-size: 14px; color: var(--muted); }
+.binfo .swal2-html-container { padding-bottom: 18px; } .binfo .btn { width: 100%; height: 54px; margin-top: 10px; font-size: 18px; justify-content: center; }
+@media (max-width: 640px) {
+  .dv-br { grid-template-columns: 38px minmax(0, 1fr) auto 44px; gap: 8px; padding: 5px 2px 5px 10px; min-height: 58px; } .dv-br .q { width: 38px; height: 38px; }
+  .dv-ba { display: none; } .dv-br .mo { display: block; width: 44px; height: 46px; border: 0; background: none; color: #8B0000; font-size: 24px; font-weight: 700; line-height: 1; }
+  .dv-br .l1 { font-size: 15px; } .dv-br .l2 { font-size: 12.5px; } .dv-br .amt { font-size: 17px; min-width: 0; }
+}
+/* 26/12/2026 Sun: โทรศัพท์ หน้าสรุปยอด — ชื่อหน้าแถวบน ปุ่มแถวล่าง 2 บรรทัด (ไอคอน + คำเดิม) · ยอดรวมแถบเดียว ช่องทางแถวละ 2 การ์ด */
+@media (max-width: 640px) {
+  .top.dv-top { gap: 8px 6px; padding-bottom: 8px; } .dv-top::before { display: none; }
+  .dv-top > .grow { flex: 0 0 100%; display: flex; align-items: baseline; gap: 8px; } .dv-top > .grow h1 { flex: none; } .dv-top > .grow .sub { order: 1; min-width: 0; }
+  .top.dv-top .btn { order: 3; flex: 1 1 0; min-width: 0; height: 56px; padding: 0 2px; border-radius: 14px; flex-direction: column; justify-content: center; gap: 2px; font-size: 13px; line-height: 1.35; }
+  .top.dv-top .btn.bk::after { inset: -4px 0; }
+  .top.dv-top .btn svg { width: 22px; height: 22px; } .dv-top .ld-in { flex-direction: column; gap: 2px; } .dv-top .ld-in b { height: 22px; line-height: 22px; }
+  html.fs-ios .top > .grow { padding-left: 52px; min-height: 36px; }   /* ปุ่มปิดเต็มจอของ iPhone อยู่มุมซ้ายบน */
+  .dv-money { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .dv-m { padding: 9px 14px; border-radius: 14px; min-width: 0; }
+  .dv-m .k { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .dv-m .v { font-size: 25px; margin: 0; } .dv-m .n { font-size: 13px; }
+  .dv-m.tot { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; } .dv-m.tot .k { flex: none; } .dv-m.tot .n { order: 1; flex: 1; min-width: 0; } .dv-m.tot .v { order: 2; font-size: 28px; }
+  .dv-m:last-child:nth-child(even) { grid-column: 1 / -1; }
+}
+@media (max-width: 380px) { .top.dv-top .btn { font-size: 12px; } }
+/* 26/12/2026 Sun: การ์ดปิดร้าน — ปุ่มบอกเองว่าใช้ตอนไหน · แอนิเมชัน 2 วินาที + ไอคอนซิงก์สำเร็จ */
+.btn.act { height: auto; min-height: 66px; padding: 8px 12px; } .btn.act.dv-big { min-height: 82px; }
+.act .a2 { display: flex; flex-direction: column; align-items: center; line-height: 1.35; } .act .a2 small { font-size: 14px; font-weight: 500; opacity: .88; }
+.act .ld-bar { animation-duration: 2s; } .act .ld-in { gap: 10px; } .act .ld-in svg { width: 26px; height: 26px; } .act.ld-ok .ld-in svg { width: 32px; height: 32px; animation: actPop .35s ease-out; }
+.btn.act.ld-ok:disabled, .btn.act.ld-on:disabled { opacity: 1; } .btn.act.dv-big.ld-on, .btn.act.dv-big.ld-ok { font-size: 20px; }
+@keyframes actPop { from { transform: scale(.4); } 70% { transform: scale(1.15); } to { transform: scale(1); } }
+/* 26/12/2026 Sun: ดูงานอื่น (อ่านอย่างเดียว) หัวจอน้ำเงิน · หน้าเลือกงานแยกปุ่ม ดูยอด / ย้ายมาขาย */
+.v-look .top { background: linear-gradient(90deg, #143A63, #1D4F86 60%, #2F6CAB); border-bottom-color: #9CC3EC; }
+.v-look .dv-body { grid-template-columns: minmax(0, 1fr); }
+.lk-bar { display: flex; align-items: center; gap: 12px; padding: 12px 22px; background: var(--gold-bg); border-bottom: 1px solid var(--gold-l); }
+.lk-bar b { font-size: 18px; } .lk-bar .btn { height: 54px; font-size: 18px; font-weight: 700; max-width: 100%; }
+.v-look .dv-br { width: 100%; text-align: left; grid-template-columns: 44px minmax(0, 1fr) auto 24px; } .v-look .dv-br .l1, .v-look .dv-br .l2 { display: block; }
+.dv-br .go { color: #1D4F86; font-size: 22px; font-weight: 700; text-align: center; }
+.evh { font-weight: 700; font-size: 17px; }
+.ev-b { display: flex; gap: 10px; flex: none; } .ev-b .btn { height: 52px; font-size: 16px; font-weight: 700; }
+@media (max-width: 640px) {
+  .lk-bar { flex-direction: column; align-items: stretch; padding: 10px 12px; gap: 8px; }
+  .ev { flex-wrap: wrap; } .ev-b { flex: 1 0 100%; } .ev-b .btn { flex: 1; padding: 0 6px; }
+  .v-look .dv-br { grid-template-columns: 38px minmax(0, 1fr) auto 24px; padding-right: 8px; }
+}
