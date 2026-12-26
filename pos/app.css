@@ -694,3 +694,9 @@ table.t.rd td:first-child { white-space: nowrap; color: var(--ink); width: 1%; p
   .ev { flex-wrap: wrap; } .ev-b { flex: 1 0 100%; } .ev-b .btn { flex: 1; padding: 0 6px; }
   .v-look .dv-br { grid-template-columns: 38px minmax(0, 1fr) auto 24px; padding-right: 8px; }
 }
+/* 26/12/2026 Sun: การ์ดเครื่องพิมพ์ย่อเหลือบรรทัดเดียว */
+.pr-conf.fold { padding: 0 16px; }
+.pr-bar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.pr-bar b { font-size: 17px; white-space: nowrap; } .pr-bar small { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-bar svg { flex: none; color: #8B0000; transition: transform .15s; } .pr-bar[aria-expanded="true"] svg { transform: rotate(180deg); }
+.pr-conf:not(.fold) { padding-top: 0; } .pr-conf:not(.fold) .pr-bar { border-bottom: 1px solid var(--line); margin-bottom: 4px; }
