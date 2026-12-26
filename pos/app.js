@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261226d';
+  var APP_VERSION = '20261226f';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -720,7 +720,7 @@
     renderSheet();
     if (v === 'sell' || v === 'open') afterRenderSell();
   }
-  function go(v) { S.view = v; render(); window.scrollTo(0, 0); }
+  function go(v) { S.view = v; S.prOpen = 0; render(); window.scrollTo(0, 0); }
 
   // ---------- แจ้งแอปเวอร์ชันใหม่ (ERP มีแอปใหม่กว่าตัวที่เปิดอยู่)
   function updateBanner() {
@@ -774,6 +774,7 @@
         S.token = r.data.token; S.device = r.data.device_name; S.needPin = false; S.pinMsg = '';
         return Promise.all([kvSet('token', S.token), kvSet('device', S.device)]).then(function () {
           if (S.pending) sync(false);
+          kvGet('printer').then(function (p) { if (p) prPush(); else prRestore(); });
           return loadEvents().then(function () { go(S.pack ? 'open' : 'events'); });
         });
       });
@@ -1541,12 +1542,38 @@
   function bleSend(ch, bytes) { return S.pr.lang === 0 && S.pr.sm ? blePipe(ch, bytes) : bleWrite(ch, bytes); }
   // ---------- ค่าของเครื่องพิมพ์แต่ละเครื่อง (25/12/2026): จำแยกตามเครื่องที่เลือก สลับเครื่องแล้วค่าเดิมของเครื่องนั้นกลับมาเอง
   var PROF = ['w', 'lang', 'fast', 'tr', 'tk', 'hk', 'dr', 'dp', 'sm'], prof = {};
-  function prSave() {
-    if (ble.dev) { var o = prof[ble.dev.id] = {}; PROF.forEach(function (k) { o[k] = S.pr[k]; }); kvSet('prof', prof); }
-    kvSet('printer', S.pr);
+  // prLast = เครื่องที่เลือกล่าสุด · เปิดแอปใหม่ยังไม่ต่อเครื่อง ค่าที่แก้ตอนนี้ต้องลงของเครื่องนั้นด้วย ไม่งั้นพอต่อแล้วค่าเก่ากลับมาทับ (26/12/2026)
+  var prLast = null, prUpT = 0;
+  function prSave(key) {
+    var id = ble.dev ? ble.dev.id : prLast;
+    if (id) { var o = prof[id] = {}; PROF.forEach(function (k) { o[k] = S.pr[k]; }); }
+    else if (key) Object.keys(prof).forEach(function (x) { if (PROF.indexOf(key) >= 0) prof[x][key] = S.pr[key]; });   // ข้อมูลจากรุ่นก่อน ไม่รู้ว่าเครื่องไหน
+    kvSet('prof', prof); kvSet('printer', S.pr); kvSet('prUp', 0);
+    prPush();
+  }
+  /** สำรองค่าไว้ใน ERP ตามชื่อเครื่อง → ที่อยู่เว็บเปลี่ยนหรือล้างข้อมูลเว็บ ใส่ PIN แล้วค่ากลับมา · ไม่มีเน็ตไม่เป็นไร เปิดแอปครั้งหน้าส่งใหม่ */
+  function prKind() { var u = navigator.userAgent; return /iPhone/.test(u) ? 'iphone' : /iPad/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ipad' : /Android/.test(u) ? 'android' : 'pc'; }
+  function prPush() {
+    clearTimeout(prUpT);
+    prUpT = setTimeout(function () {
+      if (!S.token) return;
+      var j = JSON.stringify(S.pr);
+      api('POST', '/printer', { kind: prKind(), printer: S.pr }).then(function (r) { if (r.ok && j === JSON.stringify(S.pr)) return kvSet('prUp', 1); }).catch(function () {});
+    }, 1200);
+  }
+  function prRestore() {
+    return kvGet('printer').then(function (p) {
+      if (p) return null;
+      return api('GET', '/printer?kind=' + prKind()).then(function (r) {
+        var o = r.ok && r.data && r.data.printer; if (!o) return null;
+        for (var k in S.pr) if (typeof o[k] === 'number') S.pr[k] = o[k];
+        return Promise.all([kvSet('printer', S.pr), kvSet('prUp', 1)]).then(function () { if (S.view === 'day') render(); });
+      });
+    }).catch(function () {});
   }
   function prPicked(d) {
     var o = prof[d.id];
+    prLast = d.id; kvSet('prLast', d.id);
     if (o) PROF.forEach(function (k) { if (o[k] != null) S.pr[k] = o[k]; });
     prSave();
     (function show() { if (S.view !== 'day') return; if (touching) setTimeout(show, 80); else render(); })();
@@ -1724,7 +1751,12 @@
       function b(v, t) { return '<button data-act="prStep" data-k="' + key + '" data-v="' + v + '" aria-label="' + t + label + '">' + (v < 0 ? '−' : '+') + '</button>'; }
       return '<div class="pr-set"><span>' + label + '</span><div class="dv-seg pr-step">' + b(-4, 'ลด') + '<b>' + ((S.pr[key] + pad) / 8).toFixed(1) + ' มม.</b>' + b(4, 'เพิ่ม') + '</div></div>';
     }
-    return '<div class="card pr-conf"><h3>เครื่องพิมพ์ของเครื่องนี้' + (mode === 'ble' && ble.dev ? ' <small>' + esc(bleName()) + '</small>' : '') + '</h3>' + seg('พิมพ์ใบหลังรับเงิน', 'on', [[1, 'เปิด'], [0, 'ปิด']]) + (!S.pr.on ? '' :
+    // ย่อเหลือบรรทัดเดียวเป็นค่าเริ่มต้น กันกดโดน (26/12/2026 Sun) · แตะแถบเพื่อเปิด ออกจากหน้านี้แล้วย่อกลับ · ทดลองพิมพ์ค้างอยู่ = เปิดไว้
+    var open = S.prOpen || !!(S.prNext && S.prNext.test);
+    var bar = '<button class="pr-bar" data-act="prFold" aria-expanded="' + !!open + '"><b>เครื่องพิมพ์ของเครื่องนี้</b><small>' + (S.pr.on ? (mode === 'ble' && ble.dev ? esc(bleName()) + ' · ' : '') + S.pr.w + ' มม.' : 'ปิดอยู่') + '</small>' +
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>';
+    if (!open) return '<div class="card pr-conf fold">' + bar + '</div>';
+    return '<div class="card pr-conf">' + bar + seg('พิมพ์ใบหลังรับเงิน', 'on', [[1, 'เปิด'], [0, 'ปิด']]) + (!S.pr.on ? '' :
       seg('ยี่ห้อปริ้นเตอร์', 'via', [[0, 'ทั่วไป'], [1, 'Star']]) +
       (mode === 'ble' || mode === 'rawbt' ? seg('ภาษาปริ้นเตอร์', 'lang', [[0, 'ESC/POS'], [2, 'แบบ 2'], [1, 'TSPL']]) : '') +
       (mode === 'ble' && S.pr.lang === 0 ? seg('การพิมพ์', 'sm', [[2, 'ลื่น'], [1, 'คมชัด'], [0, 'ปรับเอง']]) : '') +
@@ -2177,11 +2209,12 @@
       case 'prDrawer':
         if (d.v === 'next') {
           if (ble.busy) { toast('กำลังส่งอยู่ รอสักครู่แล้วกดอีกครั้ง', true); return; }
-          S.pr.dp = (S.pr.dp + 1) % KICKS.length; prSave(); render();
+          S.pr.dp = (S.pr.dp + 1) % KICKS.length; prSave('dp'); render();
         }
         drawerTest(); return;
-      case 'prStep': S.pr[d.k] = Math.max(0, Math.min(240, S.pr[d.k] + +d.v)); prSave(); render(); return;
-      case 'prSet': S.pr[d.k] = +d.v; S.prNext = null; prSave(); render(); return;
+      case 'prFold': S.prOpen = el.getAttribute('aria-expanded') === 'true' ? 0 : 1; if (!S.prOpen && S.prNext && S.prNext.test) S.prNext = null; render(); return;
+      case 'prStep': S.pr[d.k] = Math.max(0, Math.min(240, S.pr[d.k] + +d.v)); prSave(d.k); render(); return;
+      case 'prSet': S.pr[d.k] = +d.v; S.prNext = null; prSave(d.k); render(); return;
       case 'prView':
         SW.fire({ title: 'ตัวอย่างใบ ' + S.pr.w + ' มม.', width: 760, confirmButtonText: 'ปิด', customClass: { popup: 'gd-swal' },
           html: '<div class="pr-prev">' + prKinds().map(function (k) { return '<div>' + slip(k, prSample()) + '</div>'; }).join('') + '</div>' });
@@ -2211,8 +2244,9 @@
     loadGuide();
     if (document.fonts) [400, 600, 700].forEach(function (w) { document.fonts.load(w + " 20px 'Noto Sans Thai'", 'กA1฿').catch(function () {}); });
     openDB().then(function () {
-      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync'), kvGet('attn'), kvGet('printer'), kvGet('prof'), kvGet('full'), kvGet('carts')]);
+      return Promise.all([kvGet('token'), kvGet('device'), kvGet('base'), kvGet('eventId'), kvGet('events'), kvGet('cart'), kvGet('lastSync'), kvGet('attn'), kvGet('printer'), kvGet('prof'), kvGet('full'), kvGet('carts'), kvGet('prLast'), kvGet('prUp')]);
     }).then(function (r) {
+      prLast = r[12] || null;
       S.token = r[0] || ''; S.device = r[1] || ''; S.base = r[2] || ''; S.events = r[4] || [];
       if (r[6]) { S.lastSync = r[6].at; S.lastSyncMsg = r[6].msg; }
       S.attn = r[7] || {};
@@ -2223,6 +2257,7 @@
       if (r[8] && r[8].tail === 1 && r[8].tr == null) S.pr.tr = 64;   // เคยเลือก "สั้นลง 7 มม." ในรุ่น f
       if (!r[8] || r[8].lang == null) S.pr.w = 58;   // ยังไม่เคยตั้งในรุ่นที่รองรับยี่ห้อทั่วไป → ส่วนมาก 58 มม.
       bleInit();
+      if (S.token) { if (!r[8]) prRestore(); else if (!r[13]) prPush(); }
       cartsLoad(r[11]);
       var evId = r[3] || 0, cart = r[5];
       return countPending().then(loadHeld).then(function () {
