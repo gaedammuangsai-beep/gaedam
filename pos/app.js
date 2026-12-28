@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261226h';
+  var APP_VERSION = '20261228a';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -184,6 +184,7 @@
     menuById: {}, groupById: {}, catById: {},
     pr: { on: 0, w: 80, r: 1, k: 1, join: 0, via: 0, lang: 0, fast: 1, tr: 114, tk: 40, hk: 4, dr: 0, dp: 0, sm: 2, v: 2 },   // sm = 2 ลื่น (ข้อมูลครึ่งเดียว) · 1 คมชัด · 0 ปรับการส่งเอง · v = รุ่นของค่าที่จำ · dr = เปิดลิ้นชักเงินหลังใบเสร็จ (1 ทุกใบ · 2 เฉพาะเงินสด · 0 ปิด), dp = แบบคำสั่งเปิดลิ้นชัก (ลำดับใน KICKS) · tr/tk = เลื่อนกระดาษท้ายใบเสร็จ/ใบครัว, hk = หัวใบครัว (จุด, 8 = 1 มม.) · ตั้งค่าเครื่องพิมพ์ของเครื่องนี้ · join 1 = พิมพ์ต่อกันเป็นใบยาวใบเดียว (ฉีกเอง)
     prStat: {}, prWait: null, prNext: null, prHint: false, prRet: null, doneFrom: '',
+    so: {},   // สินค้าหมดชั่วคราวของงานนี้ (ดู soSync)
     look: null, carts: {},   // look = งานอื่นที่กำลังเปิดดู (ไม่จำข้ามการเปิดแอป)
     hold: null, held: []   // hold = บิลพักที่เปิดอยู่บนหน้าขาย · held = บิลพักทั้งหมดในเครื่อง (ทุกงาน)
   };
@@ -607,7 +608,7 @@
       if (!pack) throw new Error('ยังไม่มีเมนูของงานนี้ในเครื่อง — ต่อเน็ตแล้วกด "โหลดข้อมูลจากส่วนกลาง"');
       S.pack = pack; S.eventId = eventId; indexPack();
       if (pack.app_version) S.serverApp = pack.app_version;
-      return kvSet('eventId', eventId);
+      return Promise.all([kvSet('eventId', eventId), soLoad(eventId)]);
     });
   }
   // ปุ่มโหลดข้อมูลจากส่วนกลาง: แสดงว่ากำลังทำงานอย่างน้อย 3 วินาที (โหลดนานกว่านั้นก็หมุนต่อจนเสร็จ) · ขึ้น "เสร็จแล้ว" เฉพาะเมื่อโหลดสำเร็จจริง · ผิดพลาดแจ้งทันที
@@ -842,11 +843,11 @@
       .sort(function (a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name, 'th'); })
       .map(function (m) {
         var pic = !withImg ? '' : '<span class="mimg">' + (m.image ? fitImg(m.image) : '<span class="ph">' + esc(Array.from(m.name)[0] || '') + '</span>') + '</span>';
-        return '<button class="mcard' + (withImg ? ' has-img' : '') + (inBill[m.id] ? ' in' : '') + '" data-act="add" data-id="' + m.id + '">' + pic + '<span class="mbody"><span class="n">' + esc(m.name) + '</span><span class="p"><b>' + money(m.price) + '</b><span>' + (menuGroups(m).length ? 'มีท็อปปิ้ง' : '') + '</span></span></span></button>';
+        return '<button class="mcard' + (withImg ? ' has-img' : '') + (inBill[m.id] ? ' in' : '') + (soOff('m', m.id) ? ' so' : '') + '" data-act="add" data-id="' + m.id + '">' + pic + (soOff('m', m.id) ? '<span class="so-tag">หมดชั่วคราว</span>' : '') + '<span class="mbody"><span class="n">' + esc(m.name) + '</span><span class="p"><b>' + money(m.price) + '</b><span>' + (menuGroups(m).length ? 'มีท็อปปิ้ง' : '') + '</span></span></span></button>';
       }).join('');
     var lines = S.cart.map(function (l, i) {
       var m = S.menuById[l.menu_id], hasTop = menuGroups(m).length > 0;
-      return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + '</div><div class="tp">' + money(l.unit_price) +
+      return '<div class="line">' + (m && m.image ? '<img class="lthumb" src="' + esc(m.image) + '" alt="">' : '<span class="lthumb ph">' + esc(Array.from(l.name)[0] || '') + '</span>') + '<div class="grow"><div class="nm">' + esc(l.name) + (soLine(l) ? ' <span class="so-lt">' + (soOff('m', l.menu_id) ? '' : esc(soLine(l)) + ' ') + 'หมด</span>' : '') + '</div><div class="tp">' + money(l.unit_price) +
         (l.toppings.length ? ' + ' + esc(l.toppings.map(function (x) { return x.name + (x.price ? ' ' + money(x.price) : ''); }).join(', ')) : '') + '</div>' +
         '<div class="lacts">' + (hasTop ? '<a href="#" data-act="editTop" data-i="' + i + '" class="small b">' + (l.toppings.length ? 'แก้ท็อปปิ้ง' : '+ ท็อปปิ้ง') + '</a>' : '') +
         (l.note ? '' : '<a href="#" data-act="note" data-i="' + i + '" class="small b addnote">+ หมายเหตุ</a>') + '</div></div>' +
@@ -858,10 +859,10 @@
     var pay = p.channels.map(function (c) {
       return '<button class="btn ' + (c.kind === 'PROMPTPAY' ? 'pri' : 'out') + '" data-act="pay" data-id="' + c.id + '"' + (S.cart.length ? '' : ' disabled') + '>' + esc(c.name) + '</button>';
     }).join('');
-    var hl = heldHere(), h = S.hold;
+    var hl = heldHere(), h = S.hold, soN = soCount();
     return topBar(p.event.name, p.event.code + ' · วันที่ ' + thDate(today()) + (outOfRange(today()) ? ' · ⚠ นอกช่วงวันงาน' : ''),
       '<div class="q-next"><div class="sub">คิวถัดไป</div><b id="qn">…</b></div><button class="btn bk sum" data-act="go" data-v="day" aria-label="สรุปยอดขาย" title="สรุปยอดขาย">' + ICON.chart + '<span class="lb">สรุปยอดขาย</span></button>') +
-      '<div class="sell"><main class="menu-side"><div class="cats">' + cats + '</div><div class="grid">' + (menus || '<div class="empty">ไม่มีเมนูในหมวดนี้</div>') + '</div></main>' +
+      '<div class="sell"><main class="menu-side"><div class="catrow"><div class="cats">' + cats + '</div><button class="so-btn' + (soN ? ' has' : '') + '" data-act="soldout">' + SO_ICON + '<span>สินค้าหมด</span>' + (soN ? '<b>' + soN + '</b>' : '') + '</button></div><div class="grid">' + (menus || '<div class="empty">ไม่มีเมนูในหมวดนี้</div>') + '</div></main>' +
       '<aside class="cart"><div class="cart-head"><h2>' + (h ? 'บิลพัก คิว ' + h.queue_no : 'บิลปัจจุบัน') + '</h2><div class="row"><button class="btn hold-b" data-act="hold"' + (S.cart.length ? '' : ' disabled') + '>' + (h ? 'พักต่อ' : 'พักบิล') + '</button>' +
       (h ? '<button class="btn danger" data-act="holdCancel" data-u="' + h.uuid + '">ยกเลิก</button>' : '<button class="btn danger" data-act="clear"' + (S.cart.length ? '' : ' disabled') + '>ล้างบิล</button>') + '</div></div>' +
       (h ? '<div class="hold-on">กำลังเปิดบิลพัก' + (h.name ? ' · <b>' + esc(h.name) + '</b>' : '') + '</div>' : '') +
@@ -874,8 +875,97 @@
   }
   function afterRenderSell() { nextQueue().then(function (q) { var el = document.getElementById('qn'); if (el) el.textContent = q; }); }
 
+  // ---------- สินค้าหมดชั่วคราว (28/12/2026 Sun) — พนักงานปิด/เปิดขายเมนูและท็อปปิ้งเอง ปิดค้างจนกว่าจะเปิด
+  // S.so = { 'm:12' | 't:5': { o: 1 หมด/0 ขาย, t: เวลาที่กด (ms), d: 1 = ยังไม่ได้ส่งเข้า ERP } } ต่องาน เก็บใน kv 'so:<งาน>'
+  // มีเน็ต: ใช้ร่วมกันทุกเครื่องของงาน (GET/POST /api/pos/soldout) คนกดหลังสุดชนะ · ไม่มีเน็ต: มีผลเฉพาะเครื่องนี้ก่อน ต่อเน็ตแล้วส่งเอง
+  var soTab = 'm', soBusy = false, soAgain = false, soLast = 0, SO_MS = 20000;
+  var SO_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.8 5.8l12.4 12.4"/></svg>';
+  function soOff(k, id) { var x = S.so[k + ':' + id]; return !!(x && x.o); }
+  function soAt(k, id) { var d = new Date(S.so[k + ':' + id].t), h = pad(d.getHours()) + ':' + pad(d.getMinutes()), ymd = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); return (ymd === today() ? '' : thDate(ymd) + ' ') + h; }
+  function soCount(k) {   // นับเฉพาะที่มีขายในงานนี้
+    var n = 0;
+    if (k !== 't') S.pack.menus.forEach(function (m) { if (soOff('m', m.id)) n++; });
+    if (k !== 'm') S.pack.topping_groups.forEach(function (g) { g.toppings.forEach(function (t) { if (soOff('t', t.id)) n++; }); });
+    return n;
+  }
+  /** รายการในบิลใช้ของที่หมดอยู่ไหม → ชื่อของที่หมด ('' = ไม่มี) */
+  function soLine(l) {
+    if (soOff('m', l.menu_id)) return l.name;
+    var t = l.toppings.filter(function (x) { return soOff('t', x.id); })[0];
+    return t ? t.name : '';
+  }
+  function soLoad(evId) { S.so = {}; return kvGet('so:' + evId).then(function (v) { S.so = v || {}; soLast = 0; soSync(); }); }
+  function soSave() { return kvSet('so:' + S.eventId, S.so); }
+  function soSet(k, id, off) {
+    var was = S.so[k + ':' + id];
+    S.so[k + ':' + id] = { o: off ? 1 : 0, t: Math.max(Date.now(), was ? was.t + 1 : 0), d: 1 };   // นาฬิกาเครื่องนี้ช้ากว่าเครื่องอื่น ก็ยังกดทับได้
+    soSave(); soShow(); soSync();
+  }
+  /** วาดใหม่โดยไม่เลื่อนจอ (อาจมาจากเครื่องอื่นกดระหว่างที่กำลังขาย) */
+  function soShow() {
+    var box = document.getElementById('so-b');
+    if (box) { var li = box.querySelector('.so-list'), y = li ? li.scrollTop : 0; box.innerHTML = soBody(); box.querySelector('.so-list').scrollTop = y; }
+    if (S.view !== 'sell' || S.paying) return;
+    var keep = ['.cats', '.grid', '.menu-side', '.lines', '.cart'].map(function (q) { var e = app.querySelector(q); return [q, e ? e.scrollTop : 0, e ? e.scrollLeft : 0]; }), wy = window.scrollY;
+    render();
+    keep.forEach(function (x) { var e = app.querySelector(x[0]); if (e) { e.scrollTop = x[1]; e.scrollLeft = x[2]; } });
+    window.scrollTo(0, wy);
+  }
+  /** ส่งที่กดค้างไว้ + รับสถานะล่าสุดของงาน — ทีละคำขอ คำตอบเก่าจึงไม่ทับของใหม่ */
+  function soSync() {
+    if (!S.eventId || !S.token) return;
+    if (soBusy) { soAgain = true; return; }
+    soBusy = true; soLast = Date.now();
+    var ev = S.eventId, send = [];
+    for (var k in S.so) if (S.so[k].d) send.push({ k: k, o: S.so[k].o, t: S.so[k].t });
+    (send.length ? api('POST', '/soldout', { event_id: ev, items: send }) : api('GET', '/soldout?event_id=' + ev)).then(function (r) {
+      if (!r.ok || !r.data || ev !== S.eventId) return;
+      send.forEach(function (x) { var c = S.so[x.k]; if (c && c.t === x.t && c.o === x.o) delete c.d; });
+      var srv = r.data.items || {}, out = {}, i;
+      for (i in srv) out[i] = { o: srv[i].o, t: srv[i].t };
+      for (i in S.so) if (S.so[i].d) out[i] = S.so[i];   // กดระหว่างรอคำตอบ
+      if (soSig(out) === soSig(S.so)) { S.so = out; if (send.length) soSave(); return; }
+      S.so = out; soSave(); soShow();
+    }).catch(function () {}).then(function () { soBusy = false; if (soAgain) { soAgain = false; soSync(); } });
+  }
+  function soSig(v) { return Object.keys(v).filter(function (k) { return v[k].o; }).sort().map(function (k) { return k + v[k].t; }).join(); }
+  setInterval(function () {   // ออฟไลน์: ลองห่างขึ้น
+    if (S.view === 'sell' && !document.hidden && Date.now() - soLast >= (S.online === false ? 120000 : SO_MS)) soSync();
+  }, 5000);
+  window.addEventListener('online', function () { soSync(); });
+  function soBody() {
+    function row(k, x) {
+      var off = soOff(k, x.id);
+      return '<button type="button" class="so-row' + (off ? ' off' : '') + '" role="switch" aria-checked="' + !off + '" data-so="tog" data-k="' + k + '" data-id="' + x.id + '"><span class="so-n"><b>' + esc(x.name) + '</b><small>' + (off ? 'หมดชั่วคราว · ปิดเมื่อ ' + soAt(k, x.id) : 'ขายอยู่') + '</small></span><i class="so-sw"></i></button>';
+    }
+    function by(a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name, 'th'); }
+    var gs = soTab === 'm' ? S.pack.categories.slice().sort(by).map(function (c) { return { name: c.name, l: S.pack.menus.filter(function (m) { return m.category_id === c.id; }).sort(by) }; })
+      : S.pack.topping_groups.map(function (g) { return { name: g.name, l: g.toppings }; });
+    function tab(k, t) { var n = soCount(k); return '<button type="button" class="' + (soTab === k ? 'on' : '') + '" data-so="tab" data-k="' + k + '">' + t + (n ? ' <em>หมด ' + n + '</em>' : '') + '</button>'; }
+    return (S.pack.topping_groups.some(function (g) { return g.toppings.length; }) ? '<div class="so-tabs">' + tab('m', 'เมนู') + tab('t', 'ท็อปปิ้ง') + '</div>' : '') +
+      '<div class="so-list">' + gs.filter(function (g) { return g.l.length; }).map(function (g) { return '<div class="tp-gh">' + esc(g.name) + '</div><div class="so-g">' + g.l.map(function (x) { return row(soTab, x); }).join('') + '</div>'; }).join('') + '</div>';
+  }
+  function soPopup() {
+    soTab = 'm'; soSync();
+    SW.fire({
+      title: 'ปิดขายชั่วคราว', html: '<div id="so-b">' + soBody() + '</div>', width: 760, confirmButtonText: 'เสร็จ',
+      didOpen: function (popup) {
+        popup.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-so]'); if (!b) return;
+          if (b.dataset.so === 'tab') { soTab = b.dataset.k; document.getElementById('so-b').innerHTML = soBody(); return; }
+          soSet(b.dataset.k, b.dataset.id, !soOff(b.dataset.k, b.dataset.id));
+        });
+      }
+    });
+  }
+  function soAsk(m) {
+    SW.fire({ title: esc(m.name) + ' หมดชั่วคราว', html: '<div class="center">ปิดขายเมื่อ ' + soAt('m', m.id) + '<br>ถ้ามีของแล้ว กดเปิดขายได้เลย</div>', width: 460, showCancelButton: true, confirmButtonText: 'เปิดขาย', cancelButtonText: 'ปิดหน้าต่าง' })
+      .then(function (r) { if (r.isConfirmed) { soSet('m', m.id, false); toast('เปิดขาย ' + m.name + ' แล้ว'); } });
+  }
+
   function addMenu(id) {
     var m = S.menuById[id]; if (!m) return;
+    if (soOff('m', id)) { soAsk(m); return; }
     if (menuGroups(m).length) { toppingPopup(id, {}, 1, -1); return; }
     addLine(m, [], 1);
   }
@@ -884,12 +974,20 @@
     var m = S.menuById[menuId], gs = menuGroups(m), all = [];
     gs.forEach(function (g) { all = all.concat(g.toppings); });
     var st = { sel: Object.assign({}, sel), qty: qty };
+    /** ของที่หมดที่เลือกไว้: รายการเดิมในบิลคงไว้ได้ แต่เพิ่มจำนวนหรือเลือกเพิ่มไม่ได้ */
+    function soBad() {
+      var more = editIdx < 0 || st.qty > qty;
+      if (more && soOff('m', menuId)) return m.name;
+      var t = all.filter(function (x) { return st.sel[x.id] && soOff('t', x.id) && (more || !sel[x.id]); })[0];
+      return t ? t.name : '';
+    }
     // เลือกได้ไม่เกินกี่อย่างต่อกลุ่ม (26/12/2026) — 0/ไม่มีค่า (ข้อมูลเก่าในเครื่อง) = ไม่จำกัด · จำกัด 1 = แตะอันใหม่แทนอันเดิม
     function maxOf(g) { return +g.max_select || 0; }
     function cnt(g) { return g.toppings.filter(function (t) { return st.sel[t.id]; }).length; }
     function limChip(g) { var x = maxOf(g), c = cnt(g); return x ? '<span class="tp-lim' + (c > x ? ' over' : c === x ? ' full' : '') + '">เลือกได้ ' + x + ' อย่าง · เลือกแล้ว ' + c + '</span>' : ''; }
     function pick(id) {
       if (st.sel[id]) { st.sel[id] = false; return; }
+      if (soOff('t', id) && !sel[id]) { toast('ท็อปปิ้งนี้หมดชั่วคราว', true); return; }
       var g = gs.filter(function (x) { return x.toppings.some(function (t) { return t.id === +id; }); })[0], x = g ? maxOf(g) : 0;
       if (x === 1) g.toppings.forEach(function (t) { st.sel[t.id] = false; });
       else if (x && cnt(g) >= x) { toast(g.name + ' เลือกได้ไม่เกิน ' + x + ' อย่าง — เอาอันเดิมออกก่อน', true); return; }
@@ -897,8 +995,9 @@
     }
     function total() { var add = 0; all.forEach(function (t) { if (st.sel[t.id]) add += t.price; }); return { add: add, sum: r2((m.price + add) * st.qty) }; }
     function optBtn(t, full) {
-      return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : full ? ' dim' : '') + '" data-tp="sel" data-id="' + t.id + '">' +
-        (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="otx"><span class="onm">' + esc(t.name) + '</span>' + (t.price ? '<b>+' + money(t.price) + '</b>' : '') + '</span></button>';
+      var so = soOff('t', t.id);
+      return '<button type="button" class="opt' + (st.sel[t.id] ? ' on' : full && !so ? ' dim' : '') + (so ? ' so' : '') + '"' + (so && !st.sel[t.id] && !sel[t.id] ? ' disabled' : '') + ' data-tp="sel" data-id="' + t.id + '">' +
+        (t.image ? '<img class="othumb" src="' + esc(t.image) + '" alt="">' : '<span class="othumb ph">' + esc(Array.from(t.name)[0] || '') + '</span>') + '<span class="otx"><span class="onm">' + esc(t.name) + '</span>' + (so ? '<b>หมดชั่วคราว</b>' : t.price ? '<b>+' + money(t.price) + '</b>' : '') + '</span></button>';
     }
     function draw() {
       var tt = total(), box = document.getElementById('tp-body');
@@ -927,6 +1026,7 @@
       },
       preConfirm: function () {   // รายการเดิมในบิลที่เลือกไว้ก่อนตั้งจำนวน อาจเกิน
         var ov = gs.filter(function (g) { return maxOf(g) && cnt(g) > maxOf(g); })[0];
+        if (soBad()) { draw(); Swal.showValidationMessage(esc(soBad()) + ' หมดชั่วคราว'); return false; }
         if (ov) { Swal.showValidationMessage(esc(ov.name) + ' เลือกได้ไม่เกิน ' + maxOf(ov) + ' อย่าง'); return false; }
         return true;
       }
@@ -2155,10 +2255,12 @@
       case 'reloadPack':
         reloadPack();
         return;
+      case 'soldout': soPopup(); return;
       case 'cat': S.cat = d.id === 'ALL' ? 'ALL' : +d.id; render(); afterRenderSell(); return;
       case 'add': addMenu(+d.id); afterRenderSell(); return;
       case 'qty':
         var l = S.cart[+d.i]; if (!l) return;
+        if (+d.d > 0 && soLine(l)) { toast(soLine(l) + ' หมดชั่วคราว เพิ่มจำนวนไม่ได้', true); return; }
         l.qty += +d.d; if (l.qty <= 0) S.cart.splice(+d.i, 1);
         saveCart(); render(); afterRenderSell(); return;
       case 'clear':
