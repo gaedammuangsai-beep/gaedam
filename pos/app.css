@@ -722,3 +722,12 @@ table.t.rd td:first-child { white-space: nowrap; color: var(--ink); width: 1%; p
 .so-n { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.4; } .so-n b { font-size: 17px; } .so-n small { font-size: 13px; color: #17603A; } .so-row.off small { color: #8B0000; font-weight: 700; }
 .so-sw { flex: none; width: 52px; height: 30px; border-radius: 99px; background: #1F8A4C; position: relative; } .so-sw::after { content: ''; position: absolute; width: 24px; height: 24px; border-radius: 50%; background: #fff; top: 3px; right: 3px; } .off .so-sw { background: #9A9189; } .off .so-sw::after { right: auto; left: 3px; }
 @media (max-width: 640px) { .so-g { grid-template-columns: 1fr; } .so-btn { padding: 0 11px; font-size: 14px; } .so-tag { font-size: 12px; padding: 3px 8px; top: 7px; left: 7px; } }
+/* เลือกเครื่อง / ขายต่อ / ย้ายไปที่อื่น (28/12/2026) */
+.dvl { display: flex; flex-direction: column; gap: 12px; } .dv { padding: 18px 20px; } .dv .t { font-size: 24px; } .dv .dl { font-size: 16px; } .dv .btn { min-width: 150px; flex: none; }
+.tk { display: flex; flex-direction: column; gap: 14px; padding: 28px 24px; } .tk p { margin: 0; font-size: 17px; line-height: 1.6; } .tk .note { font-size: 16px; }
+.rs-q { display: flex; align-items: center; justify-content: center; gap: 16px; background: var(--gold-bg); border: 1px solid var(--gold); border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
+.rs-q span { font-size: 18px; font-weight: 600; } .rs-q b { font-size: 46px; line-height: 1.2; color: var(--teal); } .rs-q input { width: 120px; height: 56px; font-size: 32px; font-weight: 700; text-align: center; border: 2px solid var(--gold); border-radius: 12px; background: #fff; }
+.rs { width: 100%; font-size: 17px; } .rs td { padding: 9px 4px; text-align: left; } .rs td.n { text-align: right; font-weight: 700; }
+@media (max-width: 640px) { .dv { flex-wrap: wrap; padding: 14px; } .dv .ev-m { flex: 1 1 60%; } .dv .btn { width: 100%; height: 52px; } .dv .t { font-size: 21px; } .rs-q { gap: 10px; } .rs-q b { font-size: 38px; } }
+/* ใบสรุปยอดรายวัน (30/12/2026) */
+.gd-swal .swal2-actions .ds-btn { flex: 1.4; background: #fff !important; color: var(--teal-ink) !important; border: 2px solid var(--teal-ink) !important; }
