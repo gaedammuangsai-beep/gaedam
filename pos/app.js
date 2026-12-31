@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261230a';
+  var APP_VERSION = '20270101b';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -280,7 +280,7 @@
 
   function totals() {
     var sub = r2(S.cart.reduce(function (s, l) { return s + lineUnit(l) * l.qty; }, 0));
-    var promos = S.pack ? computePromos(S.cart, S.pack, today()) : [];
+    var promos = S.pack ? computePromos(S.cart, S.pack, sday()) : [];
     var promoAmt = r2(promos.reduce(function (s, d) { return s + d.amount; }, 0));
     if (promoAmt > sub) promoAmt = sub;
     var base = r2(sub - promoAmt), billAmt = 0, billLabel = '';
@@ -318,7 +318,94 @@
   }
 
   // ================================================================== บิล / คิว / ส่งข้อมูล
-  function nextQueue() { return kvGet('q:' + today()).then(function (v) { return (v || 0) + 1; }); }
+  // ---------- รอบขาย (1/1/2027 Sun): คิวและวันที่ของยอดไม่เปลี่ยนตอนเที่ยงคืน เริ่มที่บิลแรก จบเมื่อปิดยอด
+  // kv 'round' = { d วันที่เปิดขาย, st [เวลาเริ่มของแต่ละรอบในวันนั้น], n คิวล่าสุด, evs {งานที่ขายแล้วยังไม่ปิดยอด}, last บิลล่าสุด, c 1 = จบแล้ว, ca เวลาที่จบ, u แก้ล่าสุด }
+  function rdOn(r) { return !!r && !r.c; }
+  function rdStart(r) { return r.st[r.st.length - 1]; }
+  /** รอบสำหรับบิลที่กำลังจะบันทึก (คัดลอก) : รอบที่เปิดอยู่ หรือเปิดรอบใหม่ คิวเริ่ม 1 */
+  function rdFor(r, now) {
+    if (rdOn(r)) return Object.assign({}, r, { st: r.st.slice(), evs: Object.assign({}, r.evs) });
+    var d = now.slice(0, 10);
+    return { d: d, st: (r && r.d === d ? r.st : []).concat(now), n: 0, evs: {}, last: now, c: 0, u: 0 };
+  }
+  function rdHas(r, b) { return b.sale_date === r.d && b.sold_at >= rdStart(r); }
+  /** บิลเวลานี้เป็นรอบที่เท่าไรของวัน (บิลที่ดึงกลับจาก ERP ไม่มีเลขรอบ) */
+  function rdNo(r, b) { return r && r.d === b.sale_date ? Math.max(1, r.st.filter(function (t) { return t <= b.sold_at; }).length) : 1; }
+  function rdOld(date, n, evs, last) { return n > 0 ? { d: date, st: [date + ' 00:00:00'], n: n, evs: evs, last: last || '', c: 0, u: 0 } : null; }   // ข้อมูลจากรุ่นก่อนมีรอบขาย
+  /** รอบที่เริ่มทีหลังชนะ · รอบเดียวกันใช้ตัวที่แก้ล่าสุด */
+  function rdPick(a, b) {
+    if (!a || !b) return a || b || null;
+    if (rdStart(a) !== rdStart(b)) return rdStart(a) > rdStart(b) ? a : b;
+    var w = (a.u || 0) >= (b.u || 0) ? a : b;
+    return w.c ? w : Object.assign({}, w, { n: Math.max(a.n || 0, b.n || 0) });
+  }
+  /** วันที่ของยอดที่กำลังขาย = วันที่เปิดรอบ ไม่ใช่วันที่ตอนนี้ */
+  function sday() { return rdOn(S.rd) ? S.rd.d : today(); }
+  /** วันที่หน้าสรุปยอดขายเปิดมาเจอ: ปิดยอดหลังเที่ยงคืนแล้วยังเห็นยอดที่เพิ่งปิด */
+  function dayHome() { return S.rd && S.rd.c && (S.rd.ca || '').slice(0, 10) === today() ? S.rd.d : sday(); }
+  function rdEdit(fn) {
+    var out = null;
+    return tx('kv', 'readwrite', function (s) {
+      var g = s.get('round');
+      g.onsuccess = function () { out = fn(g.result ? g.result.v : null); if (out) s.put({ k: 'round', v: out }); };
+    }).then(function () { if (out) S.rd = out; return S.rd; });
+  }
+  function rdLoad() {
+    return kvGet('round').then(function (r) {
+      if (r) { S.rd = r; return; }
+      var d = today();
+      return Promise.all([kvGet('q:' + d), getAll('bills')]).then(function (x) {
+        var evs = {}, last = '';
+        x[1].forEach(function (b) { if (b.sale_date === d) { evs[b.event_id] = 1; if (b.sold_at > last) last = b.sold_at; } });
+        var o = rdOld(d, x[0], evs, last);
+        return o ? rdEdit(function (cur) { return cur || o; }) : null;
+      });
+    });
+  }
+  /** งานอื่นที่ขายหรือพักบิลในรอบนี้แล้วยังไม่ปิดยอด (งานที่ ERP ปิดไปแล้วไม่นับ) */
+  function rdOthers(r, ev) {
+    var m = {};
+    Object.keys(r.evs || {}).forEach(function (k) { m[k] = 1; });
+    S.held.forEach(function (b) { m[b.event_id] = 1; });
+    return Object.keys(m).filter(function (k) { return +k !== ev && (!S.events.length || S.events.some(function (e) { return e.id === +k; })); }).map(Number);
+  }
+  function evNames(ids) { return ids.map(function (id) { var e = S.events.filter(function (x) { return x.id === id; })[0]; return e ? e.name : 'งาน ' + id; }).join(', '); }
+  /** ปิดยอดของงานนี้แล้ว → จบรอบเมื่อครบทุกงานที่ขายในรอบ */
+  function rdClose(ev, date) {
+    return rdEdit(function (r) {
+      if (!rdOn(r) || r.d !== date) return null;
+      r = rdFor(r); delete r.evs[ev]; r.u = Date.now();
+      if (!rdOthers(r, ev).length) { r.c = 1; r.ca = nowStr(); }
+      return r;
+    }).then(function () { stPush(); });
+  }
+  function rdMsg(ev, date) {
+    var r = S.rd; if (!r || r.d !== date) return '';
+    if (r.c) return '<div class="note ok rd-end" style="text-align:left;margin-top:8px">บิลถัดไปเริ่มคิว 1</div>';
+    var o = rdOthers(r, ev);
+    return o.length && !r.evs[ev] ? '<div class="note rd-end" style="text-align:left;margin-top:8px">คิวยังนับต่อ จนกว่าจะปิดยอด: ' + esc(evNames(o)) + '</div>' : '';
+  }
+  /** ลืมปิดยอด: ข้ามวันแล้ว และไม่มีบิลเกิน 4 ชั่วโมง */
+  function rdLate() {
+    var r = S.rd; if (!rdOn(r) || r.d >= today() || S.rdAck === rdStart(r) + today()) return false;
+    var t = new Date((r.last || rdStart(r)).replace(' ', 'T')).getTime();
+    return !(Date.now() - t < 4 * 3600e3);
+  }
+  function rdRemind() {
+    if (S.view !== 'sell' || S.busy || popupOpen() || !S.pack || !rdLate()) return;
+    var r = S.rd, evs = Object.keys(r.evs).map(Number), here = !evs.length || !!r.evs[S.eventId];
+    SW.fire({
+      icon: 'warning', title: 'ยังไม่ได้ปิดยอดวันที่ ' + thDate(r.d), width: 560, allowOutsideClick: false, allowEscapeKey: false,
+      html: '<div class="note" style="text-align:left">รอบนี้ขายถึงคิว <b>' + r.n + '</b>' + (evs.length ? ' · ' + esc(evNames(evs)) : '') + '<br>ถ้าขายต่อ บิลถัดไปเป็นคิว <b>' + (r.n + 1) + '</b> และยอดลงวันที่ <b>' + thDate(r.d) + '</b></div>',
+      showCancelButton: true, confirmButtonText: 'ไปปิดยอด', cancelButtonText: 'ขายต่อรอบเดิม', reverseButtons: true
+    }).then(function (x) {
+      if (!x.isConfirmed) { S.rdAck = rdStart(r) + today(); return; }
+      if (!here) { go('events'); toast('เลือกงาน ' + evNames(evs) + ' แล้วกดปิดยอดที่หน้าสรุปยอดขาย'); return; }
+      S.dayDate = r.d; S.dayFilter = 'all';
+      return loadDay().then(function () { go('day'); });
+    });
+  }
+  function nextQueue() { return kvGet('round').then(function (r) { return rdOn(r) ? r.n + 1 : 1; }); }
 
   function billItems() {
     return S.cart.map(function (l) {
@@ -329,17 +416,18 @@
   }
   /** บันทึกบิลที่จ่ายแล้ว · บิลพักใช้ uuid + เลขคิวเดิม และลบออกจากรายการพักใน transaction เดียวกัน (กันรับเงินซ้ำ) */
   function saveBill(channel, extra) {
-    var t = totals(), date = today(), h = S.hold, items = billItems();
+    var t = totals(), now = nowStr(), h = S.hold, items = billItems(), rd = null;
     return new Promise(function (resolve, reject) {
       var x = DB.transaction(['bills', 'kv'], 'readwrite'), kv = x.objectStore('kv'), err = null, bill = null, reprint = false;
-      var gq = kv.get('q:' + date), gh = kv.get('held');
+      var gq = kv.get('round'), gh = kv.get('held');
       gh.onsuccess = function () {
-        var list = (gh.result && gh.result.v) || [], q = (gq.result && gq.result.v) || 0;
+        var list = (gh.result && gh.result.v) || [];
+        rd = rdFor(gq.result && gq.result.v, now);
         var rec = h ? list.filter(function (b) { return b.uuid === h.uuid; })[0] : null;
         if (h && !rec) { err = new Error('บิลพักนี้รับเงินหรือยกเลิกไปแล้ว'); x.abort(); return; }
-        var sameDay = !!rec && rec.sale_date === date;   // พักข้ามวัน → ยอดเข้าวันที่รับเงิน และใช้เลขคิวใหม่ของวันนั้น (เลขคิวเริ่ม 1 ทุกวัน)
+        var sameRd = !!rec && rec.sale_date === rd.d && (rec.rd || 1) === rd.st.length;   // พักข้ามรอบขาย → ยอดเข้ารอบที่รับเงิน และใช้เลขคิวใหม่ของรอบนั้น
         bill = {
-          uuid: rec ? rec.uuid : uuid(), event_id: S.eventId, sale_date: date, sold_at: nowStr(), queue_no: sameDay ? rec.queue_no : q + 1, device_name: S.device,
+          uuid: rec ? rec.uuid : uuid(), event_id: S.eventId, sale_date: rd.d, rd: rd.st.length, sold_at: now, queue_no: sameRd ? rec.queue_no : rd.n + 1, device_name: S.device,
           items: items,
           discounts: t.discounts, subtotal: t.sub, promo_discount: t.promoAmt, bill_discount: t.billAmt,
           bill_discount_reason: S.disc && t.billAmt > 0 ? (S.disc.reason || '') : '', total: t.total,
@@ -354,9 +442,10 @@
           kv.put({ k: 'held', v: list.filter(function (b) { return b.uuid !== rec.uuid; }) });
         }
         x.objectStore('bills').put(bill);
-        if (!sameDay) kv.put({ k: 'q:' + date, v: q + 1 });
+        if (!sameRd) rd.n++;
+        rd.evs[S.eventId] = 1; rd.last = now; rd.u = Date.now(); kv.put({ k: 'round', v: rd });
       };
-      x.oncomplete = function () { resolve((reprint ? prForget(bill.uuid, h.date) : Promise.resolve()).then(loadHeld).then(function () { return bill; })); };
+      x.oncomplete = function () { S.rd = rd; resolve((reprint ? prForget(bill.uuid, h.date) : Promise.resolve()).then(loadHeld).then(function () { return bill; })); };
       x.onerror = x.onabort = function () { reject(err || x.error || new Error('บันทึกในเครื่องไม่สำเร็จ')); };
     });
   }
@@ -386,24 +475,25 @@
   }
   /** พักบิลบนหน้าขาย (ใหม่ หรือเก็บบิลพักที่เปิดมาแก้กลับเข้าที่) แล้วเคลียร์หน้าขาย → { rec, reprint } */
   function holdSave(name) {
-    var t = totals(), date = today(), h = S.hold, items = billItems(), out = {};
+    var t = totals(), now = nowStr(), h = S.hold, items = billItems(), out = {}, rd = null;
     return new Promise(function (resolve, reject) {
       var x = DB.transaction('kv', 'readwrite'), kv = x.objectStore('kv'), err = null;
-      var gq = kv.get('q:' + date), gh = kv.get('held');
+      var gq = kv.get('round'), gh = kv.get('held');
       gh.onsuccess = function () {
-        var list = (gh.result && gh.result.v) || [], q = (gq.result && gq.result.v) || 0;
+        var list = (gh.result && gh.result.v) || [];
+        rd = rdFor(gq.result && gq.result.v, now);
         var rec = h ? list.filter(function (b) { return b.uuid === h.uuid; })[0] : null;
         if (h && !rec) { err = new Error('บิลพักนี้รับเงินหรือยกเลิกไปแล้ว'); x.abort(); return; }
         if (rec) { out.reprint = kitchenStale(rec, items); if (out.reprint) rec.hold.fix = 1; }
         else {
-          rec = { uuid: uuid(), event_id: S.eventId, sale_date: date, sold_at: nowStr(), queue_no: q + 1, status: 'HELD', hold: { at: nowStr() } };
-          list.push(rec); kv.put({ k: 'q:' + date, v: q + 1 });
+          rec = { uuid: uuid(), event_id: S.eventId, sale_date: rd.d, rd: rd.st.length, sold_at: now, queue_no: ++rd.n, status: 'HELD', hold: { at: now } };
+          list.push(rec); rd.last = now; rd.u = Date.now(); kv.put({ k: 'round', v: rd }); out.rd = rd;
         }
         rec.hold.name = name; rec.items = items; rec.discounts = t.discounts; rec.subtotal = t.sub; rec.total = t.total;
         rec.cart = S.cart; rec.disc = S.disc;
         kv.put({ k: 'held', v: list }); out.rec = rec;
       };
-      x.oncomplete = resolve;
+      x.oncomplete = function () { if (out.rd) S.rd = out.rd; resolve(); };
       x.onerror = x.onabort = function () { reject(err || x.error || new Error('บันทึกในเครื่องไม่สำเร็จ')); };
     }).then(function () { return out.reprint ? prForget(out.rec.uuid, out.rec.sale_date) : null; }).then(function () {
       S.cart = []; S.disc = null; S.hold = null; saveCart();
@@ -463,7 +553,7 @@
       }).then(function () { render(); toast('ยกเลิกบิลพักแล้ว'); });
     }).catch(function (e) { toast('ยกเลิกไม่สำเร็จ: ' + e.message, true); });
   }
-  function heldWhen(b) { return (b.sale_date === today() ? '' : thDate(b.sale_date) + ' ') + hhmm(b.hold.at); }
+  function heldWhen(b) { return (b.hold.at.slice(0, 10) === today() ? '' : thDate(b.hold.at) + ' ') + hhmm(b.hold.at); }
   function viewHeld() {
     var list = heldHere();
     return topBar('บิลพัก รอรับเงิน', S.pack.event.name, '<button class="btn bk" data-act="go" data-v="sell">' + ICON.back + ' กลับหน้าขาย</button>') +
@@ -494,7 +584,7 @@
   }
 
   function billPayload(b) {
-    var o = {}; for (var k in b) if (k !== 'synced' && k !== 'sync_error' && k !== 'payment_kind' && k !== 'channel_name' && k !== 'pack_version' && k !== 'hold' && k !== 'qr') o[k] = b[k];
+    var o = {}; for (var k in b) if (k !== 'synced' && k !== 'sync_error' && k !== 'payment_kind' && k !== 'channel_name' && k !== 'pack_version' && k !== 'hold' && k !== 'qr' && k !== 'rd') o[k] = b[k];
     return o;
   }
 
@@ -805,7 +895,7 @@
     var out = {};
     return tx('kv', 'readonly', function (s) { keys.forEach(function (k) { var g = s.get(k); g.onsuccess = function () { out[k] = g.result ? g.result.v : null; }; }); }).then(function () { return out; });
   }
-  function stSnap(v, date) { return { event_id: v.eventId || 0, q: { d: date, n: v['q:' + date] || 0 }, cart: v.cart || null, carts: v.carts || {}, held: v.held || [] }; }
+  function stSnap(v) { var r = v.round; return { event_id: v.eventId || 0, q: { d: r ? r.d : today(), n: rdOn(r) ? r.n : 0, rd: r || null }, cart: v.cart || null, carts: v.carts || {}, held: v.held || [] }; }
 
   /** สำรองขึ้น ERP หลังมีการเปลี่ยน 2 วินาที · hello = เปิดแอป/เน็ตกลับมา ถามเลขคิวล่าสุดของ ERP ด้วย */
   function stPush(hello) {
@@ -816,14 +906,14 @@
   function stRun() {
     if (stBusy) { stPush(); return; }
     if (!S.token || S.taken) return;
-    var date = today(), h = stHello, dev = S.device, tok = S.token;
+    var date = sday(), h = stHello, dev = S.device, tok = S.token;
     stBusy = true;
-    kvMany(['eventId', 'q:' + date, 'cart', 'carts', 'held', 'st']).then(function (v) {
-      var st = v.st && v.st.dev === dev ? v.st : null, snap = stSnap(v, date);
+    kvMany(['eventId', 'round', 'cart', 'carts', 'held', 'st']).then(function (v) {
+      var st = v.st && v.st.dev === dev ? v.st : null, snap = stSnap(v);
       if (!h && st && same(snap, st.base)) return null;
       return api('POST', '/device/state', { rev: st ? st.rev : null, state: JSON.stringify(snap), date: date, hello: h }).then(function (r) {
         if (S.token !== tok || S.device !== dev) return null;
-        if (r.ok) { stHello = 0; return kvSet('st', { dev: dev, rev: r.data.rev, base: snap }).then(function () { return h ? queueUp(date, r.data.q) : null; }); }
+        if (r.ok) { stHello = 0; return kvSet('st', { dev: dev, rev: r.data.rev, base: snap }).then(function () { return h && rdOn(v.round) ? queueUp(rdStart(v.round), r.data.q) : null; }); }
         if (r.code === 'DEVICE_TAKEN') { taken(); return null; }
         if (r.code === 'STATE_CONFLICT') return stMerge(dev, r.data, date).then(function () { stPush(); });
         if (r.status === 404 || r.status === 413) stOff = true;   // ERP ยังเป็นรุ่นเก่า หรือบิลพักเยอะเกินจะสำรอง → ขายต่อได้ตามเดิม
@@ -832,11 +922,8 @@
     }).catch(function () {}).then(function () { stBusy = false; });
   }
   /** เลขคิวใน ERP มากกว่าในเครื่อง → ใช้ของ ERP */
-  function queueUp(date, n) {
-    return tx('kv', 'readwrite', function (s) {
-      var g = s.get('q:' + date);
-      g.onsuccess = function () { if ((+n || 0) > ((g.result && g.result.v) || 0)) s.put({ k: 'q:' + date, v: +n }); };
-    }).then(afterRenderSell);
+  function queueUp(start, n) {
+    return rdEdit(function (r) { return rdOn(r) && rdStart(r) === start && (+n || 0) > r.n ? Object.assign({}, r, { n: +n, u: Date.now() }) : null; }).then(afterRenderSell);
   }
 
   /**
@@ -845,17 +932,17 @@
    */
   function stMerge(name, d, date) {
     return Promise.all([getAll('bills'), kvMany(['gone', 'st', 'device'])]).then(function (r) {
-      var drop = {}, own = 0, st0 = r[1].st, wasDev = st0 ? st0.dev : r[1].device, srv = null, out = {};
-      r[0].forEach(function (b) { drop[b.uuid] = 1; if (b.sale_date === date && b.device_name === name) own = Math.max(own, b.queue_no || 0); });
+      var drop = {}, st0 = r[1].st, wasDev = st0 ? st0.dev : r[1].device, srv = null, out = {};
+      r[0].forEach(function (b) { drop[b.uuid] = 1; });
       (r[1].gone || []).concat(d.paid || []).forEach(function (u) { drop[u] = 1; });
       try { srv = d.state ? JSON.parse(d.state) : null; } catch (e) { srv = null; }
       srv = srv || { event_id: d.event_id, q: null, cart: null, carts: {}, held: [] };
-      var keys = ['eventId', 'q:' + date, 'cart', 'carts', 'held', 'st'];
+      var keys = ['eventId', 'round', 'cart', 'carts', 'held', 'st'];
       return tx('kv', 'readwrite', function (s) {
         var v = {}, left = keys.length;
         keys.forEach(function (k) { var g = s.get(k); g.onsuccess = function () { v[k] = g.result ? g.result.v : null; if (!--left) done(); }; });
         function done() {
-          var loc = stSnap(v, date), base = v.st ? v.st.base : null, isMe = wasDev === name;   // base ว่าง = เครื่องนี้ไม่เคยสำรอง ข้อมูลในเครื่องต้องไม่หาย
+          var loc = stSnap(v), base = v.st ? v.st.base : null, isMe = wasDev === name;   // base ว่าง = เครื่องนี้ไม่เคยสำรอง ข้อมูลในเครื่องต้องไม่หาย
           var inBase = {}, inLoc = {}, held = [], seen = {};
           (base ? base.held : []).forEach(function (b) { inBase[b.uuid] = 1; });
           loc.held.forEach(function (b) { inLoc[b.uuid] = 1; });
@@ -868,18 +955,26 @@
           var lc = loc.cart, sc = srv.cart, bc = base && base.cart, cart = hasCart(sc) ? sc : null;
           if (!base ? hasCart(lc) : isMe ? !same(lc, bc) && (same(sc, bc) || !hasCart(sc)) : hasCart(lc) && !same(lc, bc) && !hasCart(sc)) cart = lc;
           if (cart && cart.hold && !seen[cart.hold.uuid]) cart = cart === lc && hasCart(sc) && !(sc.hold && !seen[sc.hold.uuid]) ? sc : null;
-          var sq = srv.q && srv.q.d === date ? +srv.q.n || 0 : 0;
-          var q = Math.max(+d.q || 0, sq, own, isMe || !base ? loc.q.n : 0);
-          held.forEach(function (b) { if (b.sale_date === date) q = Math.max(q, b.queue_no); });
+          var sr = srv.q && srv.q.rd, evs = {}, rd;
+          if (sr) { if (!sr.c) sr = Object.assign({}, sr, { n: Math.max(+sr.n || 0, +d.q || 0) }); }
+          else {
+            if (srv.event_id || d.event_id) evs[srv.event_id || d.event_id] = 1;
+            sr = rdOld(date, Math.max(+d.q || 0, srv.q && srv.q.d === date ? +srv.q.n || 0 : 0), evs, nowStr());
+          }
+          rd = rdPick(sr, isMe || !base ? v.round : null);
+          if (rdOn(rd)) {
+            r[0].forEach(function (b) { if (b.device_name === name && rdHas(rd, b)) rd.n = Math.max(rd.n, b.queue_no || 0); });
+            held.forEach(function (b) { if (b.sale_date === rd.d && (b.rd || 1) === rd.st.length) rd.n = Math.max(rd.n, b.queue_no); });
+          }
           var carts = !base ? Object.assign({}, loc.carts, srv.carts) : isMe && !same(loc.carts, base.carts) ? loc.carts : (srv.carts || {});
           var evId = hasCart(cart) ? cart.event_id : (!base && v.eventId) || srv.event_id || d.event_id || 0;
           cart = cart || { event_id: evId, cart: [], disc: null, hold: null };
-          s.put({ k: 'held', v: held }); s.put({ k: 'cart', v: cart }); s.put({ k: 'carts', v: carts }); s.put({ k: 'q:' + date, v: q });
+          s.put({ k: 'held', v: held }); s.put({ k: 'cart', v: cart }); s.put({ k: 'carts', v: carts }); if (rd) s.put({ k: 'round', v: rd }); else s.delete('round');
           s.put({ k: 'st', v: { dev: name, rev: d.rev || 0, base: srv } });
-          out = { evId: evId, cart: cart, carts: carts, q: q, moved: !!base && !isMe, changed: !same(cart.cart, S.cart) };
+          out = { evId: evId, cart: cart, carts: carts, rd: rd, moved: !!base && !isMe, changed: !same(cart.cart, S.cart) };
         }
       }).then(function () {
-        cartsLoad(out.carts);
+        S.rd = out.rd; cartsLoad(out.carts);
         if (out.changed && S.pack && out.cart.event_id === S.eventId && !S.busy && !S.paying) {
           S.cart = out.cart.cart || []; S.disc = out.cart.disc || null; S.hold = out.cart.hold || null;
         }
@@ -926,7 +1021,7 @@
       S.devs.map(function (d, i) {
         var me = d.name === S.device, on = me || (!S.devs.some(function (x) { return x.name === S.device; }) && !i && d.q > 0 && !d.live);
         return '<section class="ev dv' + (on ? ' on' : '') + '"><span class="ev-m"><span class="t">' + esc(d.name) + '</span><span class="dl">' + (d.last_at ? 'ขายล่าสุด <b>' + esc(devWhen(d)) + '</b>' : 'ยังไม่เคยขาย') + '</span>' +
-          '<span class="dl">' + (d.q ? 'คิวล่าสุดวันนี้ <b>' + (+d.q) + '</b>' : 'วันนี้ยังไม่มีบิล') + '</span>' + (d.event ? '<span class="dl">' + esc(d.event) + '</span>' : '') + '</span>' +
+          '<span class="dl">' + (d.q ? 'คิวล่าสุด <b>' + (+d.q) + '</b>' : 'รอบนี้ยังไม่มีบิล') + '</span>' + (d.event ? '<span class="dl">' + esc(d.event) + '</span>' : '') + '</span>' +
           (d.live ? '<span class="pill live">เปิดใช้อยู่ที่อื่น</span>' : '') +
           '<button class="btn lg ' + (d.q && !d.live ? 'pri' : 'out') + '" data-act="devPick" data-i="' + i + '">' + (d.live ? 'ย้ายมาที่นี่' : d.q ? 'ขายต่อ' : 'ใช้เครื่องนี้') + '</button></section>';
       }).join('') + (S.devs.length ? '' : '<div class="empty">ยังไม่มีเครื่องในระบบ</div>') + '</div><button class="btn lg block" data-act="devAdd">+ เพิ่มเครื่องใหม่</button></div>';
@@ -934,13 +1029,13 @@
   /** เช็กเลขคิวก่อนขายต่อ · แก้ได้เฉพาะให้มากขึ้น (มีบิลที่ยังไม่ได้ส่งเข้า ERP) */
   function devPick(d) {
     if (!d || S.busy) return;
-    kvMany(['st', 'device', 'q:' + today()]).then(function (v) {
-      var mine = (v.st ? v.st.dev : v.device) === d.name, next = Math.max(+d.q || 0, mine ? v['q:' + today()] || 0 : 0) + 1;
+    kvMany(['st', 'device', 'round']).then(function (v) {
+      var mine = (v.st ? v.st.dev : v.device) === d.name && rdOn(v.round) && !(d.rc && d.rs >= rdStart(v.round)), next = Math.max(+d.q || 0, mine ? v.round.n : 0) + 1;
       function row(k, t) { return '<tr><td>' + k + '</td><td class="n">' + t + '</td></tr>'; }
       return SW.fire({
         title: (next > 1 ? 'ขายต่อจาก ' : 'ใช้เครื่อง ') + esc(d.name), width: 520, showCancelButton: true, confirmButtonText: next > 1 ? 'ขายต่อ' : 'ใช้เครื่องนี้', cancelButtonText: 'กลับ', reverseButtons: true,
         html: '<div class="rs-q"><span>คิวถัดไป</span><b>' + next + '</b><button type="button" class="btn sm" id="qEdit">แก้เลขคิว</button></div><table class="t rs">' +
-          (d.event ? row('งาน', esc(d.event)) : '') + row('บิลวันนี้', (+d.bills) + ' บิล') + row('บิลพัก', (+d.held) + ' บิล') + row('รายการที่กดค้างไว้', (+d.cart) + ' รายการ') + '</table>',
+          (d.event ? row('งาน', esc(d.event)) : '') + row('บิลรอบนี้', (+d.bills) + ' บิล') + row('บิลพัก', (+d.held) + ' บิล') + row('รายการที่กดค้างไว้', (+d.cart) + ' รายการ') + '</table>',
         didOpen: function (el) {
           el.querySelector('#qEdit').addEventListener('click', function () {
             el.querySelector('.rs-q').innerHTML = '<span>คิวถัดไป</span><input id="qNew" type="number" inputmode="numeric" min="' + next + '" max="9999" value="' + next + '" aria-label="คิวถัดไป">';
@@ -981,8 +1076,8 @@
       return stMerge(d.device_name, d, date).then(function (m) {
         if (d.token) S.token = d.token;
         S.device = d.device_name; S.needPin = false; S.ticket = ''; S.taken = ''; stOff = false;
-        if (m.moved) S.since = date;
-        return Promise.all([kvSet('token', S.token), kvSet('device', S.device), kvSet('taken', ''), kvSet('since', S.since), next ? kvSet('q:' + date, next - 1) : null, restoreBills(d.bills)]).then(function () { return m; });
+        if (m.moved) S.since = m.rd ? m.rd.d : date;
+        return Promise.all([kvSet('token', S.token), kvSet('device', S.device), kvSet('taken', ''), kvSet('since', S.since), next ? rdEdit(function (r) { r = rdFor(r, nowStr()); r.n = Math.max(r.n, next - 1); r.u = Date.now(); return r; }) : null, restoreBills(d.bills)]).then(function () { return m; });
       });
     }).then(function (x) {
       m = x;
@@ -1013,7 +1108,7 @@
     return tx('bills', 'readwrite', function (s) {
       (list || []).forEach(function (b) {
         if (!UUID.test(b.uuid)) return;
-        b.queue_no = +b.queue_no || 0; b.synced = 1;
+        b.queue_no = +b.queue_no || 0; b.synced = 1; b.rd = rdNo(S.rd, b);
         var g = s.get(b.uuid);
         g.onsuccess = function () {
           var o = g.result;
@@ -1053,7 +1148,7 @@
     var at = p.loaded_at || p.generated_at;   // เวลาที่เครื่องนี้โหลด (เมนูที่โหลดก่อนรุ่นนี้ไม่มี ใช้เวลาที่ ERP สร้างชุดข้อมูล)
     function row(k, v, sub, c) { return '<tr><td>' + k + '</td><td class="' + c + '"><b>' + esc(v) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</td></tr>'; }
     return topBar(e.name, e.code + ' · ' + thDate(e.start_date) + ' – ' + thDate(e.end_date), '<button class="btn bk" data-act="go" data-v="events">' + ICON.menu + ' เปลี่ยนงาน</button>') +
-      '<div class="page">' + updateBanner() + rangeNote(today()) + (heldHere().length ? '<div class="note row wrap"><span class="grow">มีบิลพักรอรับเงิน <b>' + heldHere().length + ' ใบ · ' + money(heldSum(heldHere())) + ' บาท</b></span><button class="btn" data-act="go" data-v="held">ดูบิลพัก</button></div>' : '') + '<div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
+      '<div class="page">' + updateBanner() + rangeNote(sday()) + (heldHere().length ? '<div class="note row wrap"><span class="grow">มีบิลพักรอรับเงิน <b>' + heldHere().length + ' ใบ · ' + money(heldSum(heldHere())) + ' บาท</b></span><button class="btn" data-act="go" data-v="held">ดูบิลพัก</button></div>' : '') + '<div class="cols"><div class="card"><h2 style="font-size:20px;margin-bottom:10px">เตรียมเปิดร้าน</h2>' +
       '<table class="t rd">' +
       row('เมนูที่เปิดขาย', p.menus.length + ' เมนู', p.categories.length + ' หมวด', p.menus.length ? 'c-blue' : 'c-warn') +
       row('ท็อปปิ้ง', p.topping_groups.reduce(function (s, g) { return s + g.toppings.length; }, 0) + ' รายการ', '', 'c-blue') +
@@ -1100,7 +1195,7 @@
       return '<button class="btn ' + (c.kind === 'PROMPTPAY' ? 'pri' : 'out') + '" data-act="pay" data-id="' + c.id + '"' + (S.cart.length ? '' : ' disabled') + '>' + esc(c.name) + '</button>';
     }).join('');
     var hl = heldHere(), h = S.hold, soN = soCount();
-    return topBar(p.event.name, p.event.code + ' · วันที่ ' + thDate(today()) + (outOfRange(today()) ? ' · ⚠ นอกช่วงวันงาน' : ''),
+    return topBar(p.event.name, p.event.code + ' · วันที่ ' + thDate(sday()) + (sday() !== today() ? ' (ยังไม่ปิดยอด)' : '') + (outOfRange(sday()) ? ' · ⚠ นอกช่วงวันงาน' : ''),
       '<div class="q-next"><div class="sub">คิวถัดไป</div><b id="qn">…</b></div><button class="btn bk sum" data-act="go" data-v="day" aria-label="สรุปยอดขาย" title="สรุปยอดขาย">' + ICON.chart + '<span class="lb">สรุปยอดขาย</span></button>') +
       '<div class="sell"><main class="menu-side"><div class="catrow"><div class="cats">' + cats + '</div><button class="so-btn' + (soN ? ' has' : '') + '" data-act="soldout">' + SO_ICON + '<span>สินค้าหมด</span>' + (soN ? '<b>' + soN + '</b>' : '') + '</button></div><div class="grid">' + (menus || '<div class="empty">ไม่มีเมนูในหมวดนี้</div>') + '</div></main>' +
       '<aside class="cart"><div class="cart-head"><h2>' + (h ? 'บิลพัก คิว ' + h.queue_no : 'บิลปัจจุบัน') + '</h2><div class="row"><button class="btn hold-b" data-act="hold"' + (S.cart.length ? '' : ' disabled') + '>' + (h ? 'พักต่อ' : 'พักบิล') + '</button>' +
@@ -1113,7 +1208,7 @@
       (t.billAmt > 0 ? esc(t.billLabel) : '+ ส่วนลดท้ายบิล') + '</button><span class="promo">' + (t.billAmt > 0 ? '−' + money(t.billAmt) : '') + '</span></div>' +
       '<div class="grand"><span class="b">ยอดชำระ</span><b>' + money(t.total) + '</b></div><div class="paybtns">' + (pay || '<div class="small muted">ยังไม่ได้เลือกช่องทางชำระใน ERP (ตั้งค่า POS)</div>') + '</div></div></aside></div>';
   }
-  function afterRenderSell() { nextQueue().then(function (q) { var el = document.getElementById('qn'); if (el) el.textContent = q; }); }
+  function afterRenderSell() { nextQueue().then(function (q) { var el = document.getElementById('qn'); if (el) el.textContent = q; }); rdRemind(); }
 
   // ---------- สินค้าหมดชั่วคราว (28/12/2026 Sun) — พนักงานปิด/เปิดขายเมนูและท็อปปิ้งเอง ปิดค้างจนกว่าจะเปิด
   // S.so = { 'm:12' | 't:5': { o: 1 หมด/0 ขาย, t: เวลาที่กด (ms), d: 1 = ยังไม่ได้ส่งเข้า ERP } } ต่องาน เก็บใน kv 'so:<งาน>'
@@ -1517,7 +1612,7 @@
   }
   function billNo(b) {
     var d = b.sale_date;
-    return S.pack.event.code + '-' + d.slice(8, 10) + d.slice(5, 7) + d.slice(2, 4) + '-' + (b.queue_no < 100 ? ('00' + b.queue_no).slice(-3) : b.queue_no);
+    return S.pack.event.code + '-' + d.slice(8, 10) + d.slice(5, 7) + d.slice(2, 4) + (b.rd > 1 ? '-R' + b.rd : '') + '-' + (b.queue_no < 100 ? ('00' + b.queue_no).slice(-3) : b.queue_no);
   }
   /** ใบเดียว (r = ใบเสร็จ, k = ใบครัว) — ใช้ style ในตัวทั้งหมด เพราะไปแสดงในแอปอื่น · w = ความกว้างกระดาษเป็นจุด */
   function slip(kind, b, copy) {
@@ -1539,7 +1634,7 @@
             '<div style="' + fs(n + 8, 'font-weight:700;line-height:1.35') + '">' + esc(i.name) + '</div>' +
             i.toppings.map(function (t) { return '<div style="display:flex;align-items:center;' + fs(n + 2, 'font-weight:600;margin-top:' + u(4)) + '"><span style="flex:none;box-sizing:border-box;width:' + u(18) + ';height:' + u(18) + ';border:' + u(2) + ' solid #000;margin-right:' + u(10) + '"></span><span>' + esc(t.name) + '</span></div>'; }).join('') +
             (i.note ? '<div style="margin-top:' + u(8) + ';' + fs(n + 2, 'font-weight:700') + '">หมายเหตุ: ' + esc(i.note) + '</div>' : '') + '</div></div>';
-        }).join('') + hr + '<div style="text-align:center;' + fs(n - 4) + '">' + esc(S.pack.event.name) + ' · ' + esc(thDate(b.sale_date)) + '</div>';
+        }).join('') + hr + '<div style="text-align:center;' + fs(n - 4) + '">' + esc(S.pack.event.name) + ' · ' + esc(thDate(b.sold_at)) + '</div>';
     } else {
       h = '<div style="text-align:center"><div style="' + fs(n + 8, 'font-weight:700') + '">' + esc(shop.shop || 'แกะดำ') + '</div>' +
           (shop.address ? '<div style="' + fs(n - 3) + '">' + esc(shop.address).replace(/\r?\n/g, '<br>') + '</div>' : '') +
@@ -1547,7 +1642,7 @@
           '<div style="' + fs(n - 3) + '">' + esc(S.pack.event.name) + ' · ' + esc(S.pack.event.code) + '</div></div>' +
         '<div style="text-align:center;border:' + u(3) + ' solid #000;border-radius:' + u(10) + ';padding:' + u(13) + ' 0 ' + u(8) + ';margin:' + u(12) + ' 0"><div style="' + fs(n + 2, 'font-weight:600') + '">หมายเลขคิว</div><div style="' + fs(wide ? 110 : 92, 'font-weight:700;line-height:1.1') + '">' + b.queue_no + '</div></div>' +
         '<div style="text-align:center;margin-bottom:' + u(8) + ';' + fs(n + 4, 'font-weight:700') + '">ใบเสร็จรับเงิน' + (copy ? ' (สำเนา)' : '') + '</div>' +
-        '<div style="' + fs(n - 2) + '">' + row('เลขที่', billNo(b)) + row('วันที่', thDate(b.sale_date) + ' ' + hhmm(b.sold_at)) + '</div>' + hr +
+        '<div style="' + fs(n - 2) + '">' + row('เลขที่', billNo(b)) + row('วันที่', thDate(b.sold_at) + ' ' + hhmm(b.sold_at)) + '</div>' + hr +
         b.items.map(function (i, x) {
           return '<div style="' + fs(n, x ? 'margin-top:' + u(12) : '') + '">' + row(i.qty + ' × ' + i.name, money(i.line_total), 'font-weight:700') +
             i.toppings.map(function (t) { return row('+ ' + t.name, money(t.price) + (i.qty > 1 ? ' × ' + i.qty : ''), 'padding-left:' + u(26) + ';padding-right:' + u(44) + ';' + fs(n - 2)); }).join('') +
@@ -1589,12 +1684,16 @@
       });
     });
     var qs = bills.map(function (b) { return b.queue_no; }), at = bills.map(function (b) { return b.sold_at; }).sort();
-    return { event_id: ev, sale_date: date, name: S.pack.event.name, code: S.pack.event.code, device: S.device,
+    var rq = {}, out;
+    bills.forEach(function (b) { var k = b.rd || 1, x = rq[k] = rq[k] || [b.queue_no, b.queue_no]; x[0] = Math.min(x[0], b.queue_no); x[1] = Math.max(x[1], b.queue_no); });
+    out = { event_id: ev, sale_date: date, name: S.pack.event.name, code: S.pack.event.code, device: S.device,
       q: [Math.min.apply(null, qs), Math.max.apply(null, qs)], from: at[0], to: at[at.length - 1],
       bills: paid.length, total: sum(paid, 'total'), subtotal: sum(paid, 'subtotal'), promo: sum(paid, 'promo_discount'), disc: sum(paid, 'bill_discount'),
       ch: list(ch).sort(function (x, y) { return (y.cash ? 1 : 0) - (x.cash ? 1 : 0); }), items: list(it), tops: list(tp),
       voids: bills.filter(function (b) { return b.status === 'VOID'; }).sort(function (x, y) { return x.queue_no - y.queue_no; }).map(function (b) { return { q: b.queue_no, why: b.void_reason || '', amt: b.total }; }),
       erp: { bills: erp.bills, total: erp.total } };
+    if (Object.keys(rq).length > 1) out.rq = rq;   // วันเดียวหลายรอบขาย: ใบเดียวรวมทั้งวัน บอกคิวแยกรอบ
+    return out;
   }
   /** ปิดยอดซ้ำโดยที่ยอดไม่เปลี่ยน → ใช้ใบเดิม จะได้ไม่พิมพ์เองซ้ำอีกใบ */
   function closeSave(rec) {
@@ -1618,7 +1717,7 @@
     var cash = d.ch.reduce(function (s, c) { return s + (c.cash ? c.amt : 0); }, 0), vs = d.voids.reduce(function (s, v) { return s + v.amt; }, 0);
     return '<div style="text-align:center"><div style="' + fs(n + 8, B) + '">' + esc((S.pack.receipt || {}).shop || 'แกะดำ') + '</div><div style="' + fs(n + 4, B) + '">ใบสรุปยอดรายวัน' + (copy ? ' (พิมพ์ซ้ำ)' : '') + '</div><div style="' + fs(n) + '">' + esc(d.name) + ' · ' + esc(d.code) + '</div></div>' +
       '<div style="' + fs(n, 'margin-top:' + u(8)) + '">' + row('วันที่ขาย', thDate(d.sale_date)) + row('ปิดยอดเมื่อ', thDate(d.closed_at) + ' ' + hhmm(d.closed_at)) + row('เครื่อง', d.device || '-') +
-        row('คิว', d.q[0] === d.q[1] ? d.q[0] : d.q[0] + ' – ' + d.q[1]) + row('ขายตั้งแต่', hhmm(d.from) + ' – ' + hhmm(d.to)) + '</div>' + hr +
+        (d.rq ? Object.keys(d.rq).map(function (k) { return row('คิว รอบ ' + k, d.rq[k][0] === d.rq[k][1] ? d.rq[k][0] : d.rq[k][0] + ' – ' + d.rq[k][1]); }).join('') : row('คิว', d.q[0] === d.q[1] ? d.q[0] : d.q[0] + ' – ' + d.q[1])) + row('ขายตั้งแต่', hhmm(d.from) + ' – ' + hhmm(d.to)) + '</div>' + hr +
       row('ยอดขายสุทธิ', money(d.total), fs(n + 10, B + 'line-height:1.3')) + sec(row('จำนวนบิลที่ขายได้', d.bills + ' บิล')) + hr +
       head('รับเงินตามช่องทาง') + sec(d.ch.map(function (c) { return row(c.name + ' (' + c.n + ' บิล)', money(c.amt)); }).join('')) + hr +
       head('ที่มาของยอด') + sec(row('ราคาก่อนลด', money(d.subtotal)) + (d.promo ? row('โปรโมชั่น', '−' + money(d.promo)) : '') + (d.disc ? row('ส่วนลดท้ายบิล', '−' + money(d.disc)) : '') + row('ยอดขายสุทธิ', money(d.total), B)) + hr +
@@ -2100,7 +2199,7 @@
     }, 5000);
     location.href = (mode === 'rawbt' ? prRawUrl : prUrl)(job.parts[job.i], b, job.copies);
   }
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') prLeft(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') prLeft(); else rdRemind(); });
   window.addEventListener('blur', function () { if (prMode() === 'rawbt') prLeft(); });   // RawBT อาจเปิดเป็นหน้าต่างซ้อน หน้านี้ไม่ถูกซ่อน
   function prLeft() {
     var job = S.prWait;
@@ -2242,13 +2341,106 @@
   // ---------- ปิดยอดวัน (17/12/2026): ส่งให้ครบ → ถาม ERP ว่าได้รับยอดวันนั้นเท่าไร → เทียบกับในเครื่อง
   // ใช้ก่อนนับเงิน/กดยืนยันใบที่ ERP — กันยืนยันใบก่อนบิลมาครบ (บิลที่มาทีหลังจะติด "ต้องจัดการ")
   function closeDay() {
-    return loadHeld().then(function () { var l = heldHere(); return l.length ? heldBlock(l) : closeDayRun(); }).catch(function (e) { toast('ปิดยอดไม่สำเร็จ: ' + e.message, true); });
+    return loadHeld().then(function () { var l = heldHere(); return l.length ? heldBlock(l) : mergeAsk(); }).catch(function (e) { toast('ปิดยอดไม่สำเร็จ: ' + e.message, true); });
+  }
+  // ---------- รวมบิลหลังเที่ยงคืนเข้าวันก่อน (1/1/2027 Sun): บิลที่แอปรุ่นเก่าขึ้นวันใหม่ตอน 0:00 ทั้งที่ยังไม่ปิดยอด
+  // นับเฉพาะบิลที่ขายต่อเนื่องจากคืนก่อน (ห่างกันไม่เกิน 4 ชม. และก่อน 6 โมงเช้า) ของวันที่ยังไม่ปิดยอดทั้งสองวัน
+  function mergeFind(date) {
+    var ev = S.eventId, nx = addDays(date, 1);
+    return Promise.all([getAll('bills'), kvGet(closeKey(ev, date)), kvGet(closeKey(ev, nx))]).then(function (r) {
+      if (r[1] || r[2]) return null;
+      function of(d) { return r[0].filter(function (b) { return b.event_id === ev && b.sale_date === d && ownBill(b); }).sort(function (a, b) { return a.sold_at < b.sold_at ? -1 : a.sold_at > b.sold_at ? 1 : 0; }); }
+      function ms(s) { return new Date(s.replace(' ', 'T')).getTime(); }
+      var old = of(date), next = of(nx), got = [], t;
+      if (!old.length || !next.length) return null;
+      t = ms(old[old.length - 1].sold_at);
+      next.every(function (b) { if (b.sold_at >= nx + ' 06:00:00' || ms(b.sold_at) - t > 4 * 3600e3) return false; t = Math.max(t, ms(b.sold_at)); got.push(b); return true; });
+      return got.length ? { ev: ev, date: date, next: nx, old: old, got: got, left: next.length - got.length } : null;
+    });
+  }
+  function mergeAsk() {
+    var date = S.dayDate || dayHome();
+    if (!S.token || S.syncing || S.act || S.busy) return closeAsk();
+    return mergeFind(date).then(function (m) { return m || mergeFind(addDays(date, -1)); }).then(function (m) {
+      if (!m) return closeAsk();
+      function paid(l) { return l.filter(function (b) { return b.status !== 'VOID'; }); }
+      var g = m.got, qs = g.map(function (b) { return b.queue_no; }), n = paid(g).length, all = paid(m.old).length + n;
+      var end = rdOn(S.rd) && S.rd.d === m.next && !m.left && !rdOthers(S.rd, m.ev).length;
+      return SW.fire({
+        icon: 'question', title: 'รวมบิลหลังเที่ยงคืนเข้าวันที่ ' + thDate(m.date) + '?', width: 620,
+        html: '<div class="note" style="text-align:left">วันที่ ' + thDate(m.next) + ' มีบิลที่ขายต่อจากคืนก่อน <b>' + n + ' บิล</b> · ' + money(r2(paid(g).reduce(function (s, b) { return s + b.total; }, 0))) + ' บาท (คิว ' + Math.min.apply(null, qs) + ' – ' + Math.max.apply(null, qs) + ' · ' + hhmm(g[0].sold_at) + ' – ' + hhmm(g[g.length - 1].sold_at) + ')<br>' +
+          'รวมแล้ววันที่ ' + thDate(m.date) + ' เป็น <b>' + all + ' บิล</b> และปิดยอดให้เลย' + (end ? ' บิลถัดไปเริ่มคิว 1' : '') + (m.left ? '<br>บิลอื่นของวันที่ ' + thDate(m.next) + ' อีก ' + m.left + ' บิล ไม่ถูกรวม' : '') + '</div>',
+        showCancelButton: true, showDenyButton: true, confirmButtonText: 'รวม แล้วปิดยอด', denyButtonText: 'ไม่รวม แยกวัน', cancelButtonText: 'กลับ'
+      }).then(function (x) { return x.isConfirmed ? mergeRun(m) : x.isDenied ? closeAsk() : null; });
+    });
+  }
+  function mergeRun(m) {
+    var ids = {}; m.got.forEach(function (b) { ids[b.uuid] = 1; });
+    function bad(html) { S.busy = false; return SW.fire({ icon: 'error', title: 'ยังรวมบิลไม่ได้', html: html + '<br>ยอดของทั้งสองวันยังเหมือนเดิม', confirmButtonText: 'ตกลง' }); }
+    S.busy = true; toast('กำลังรวมบิล…');
+    return sync(false).then(function () { return Promise.all([getAll('bills'), getAll('voids')]); }).then(function (r) {
+      if (r[0].some(function (b) { return ids[b.uuid] && !b.synced; }) || r[1].some(function (v) { return ids[v.bill_uuid] && !v.synced; })) return bad('บิลยังส่งเข้า ERP ไม่ครบ เช็กเน็ตแล้วลองใหม่');
+      return api('POST', '/day/merge', { event_id: m.ev, date: m.date, uuids: Object.keys(ids) }).then(function (res) {
+        if (!res.ok) return bad(res.status === 404 ? 'ERP ยังเป็นรุ่นเก่า ต้องอัปเดต ERP ก่อน' : esc(res.error || 'เชื่อม ERP ไม่ได้'));
+        return mergeLocal(m, ids).then(function () {
+          (res.data.days || []).forEach(function (d) { setAttn(d.event_id, d.date, d.status === 'OK' ? null : d.message); });
+          S.busy = false; S.dayDate = m.date; S.dayFilter = 'all'; stPush();
+          return loadDay();
+        }).then(function () { render(); return closeDayRun(); });
+      });
+    }).catch(function (e) { S.busy = false; throw e; });
+  }
+  /** ERP ย้ายแล้ว → ย้ายในเครื่องพร้อมกันทีเดียว: วันที่ของบิล สถานะพิมพ์ และรอบขาย */
+  function mergeLocal(m, ids) {
+    var base = m.old.reduce(function (n, b) { return Math.max(n, b.rd || 1); }, 1), others = rdOthers(S.rd || {}, m.ev), rd = null;
+    return tx2(function (bs, kv) {
+      Object.keys(ids).forEach(function (u) {
+        var g = bs.get(u);
+        g.onsuccess = function () { var b = g.result; if (b && b.sale_date === m.next) { b.sale_date = m.date; b.rd = base + (b.rd || 1); bs.put(b); } };
+      });
+      var a = kv.get('pr:' + m.next), c = kv.get('pr:' + m.date), o = kv.get('round');
+      o.onsuccess = function () {
+        var from = (a.result && a.result.v) || {}, to = (c.result && c.result.v) || {};
+        Object.keys(ids).forEach(function (u) { if (from[u]) { to[u] = from[u]; delete from[u]; } });
+        kv.put({ k: 'pr:' + m.next, v: from }); kv.put({ k: 'pr:' + m.date, v: to });
+        rd = o.result ? o.result.v : null;
+        if (!rdOn(rd) || rd.d !== m.next || m.left) return;
+        rd = rdFor(rd); rd.u = Date.now();
+        if (others.length) delete rd.evs[m.ev];   // งานอื่นยังขายในรอบนี้ คิวนับต่อ
+        else { rd.d = m.date; for (var i = 0; i < base; i++) rd.st.unshift(m.date + ' 00:00:00'); }
+        kv.put({ k: 'round', v: rd });
+      };
+    }).then(function () { if (rd) S.rd = rd; return Promise.all([prLoad(m.date), prLoad(m.next)]); });
+  }
+  function tx2(fn) {
+    return new Promise(function (resolve, reject) {
+      var x = DB.transaction(['bills', 'kv'], 'readwrite');
+      fn(x.objectStore('bills'), x.objectStore('kv'));
+      x.oncomplete = function () { resolve(); };
+      x.onerror = x.onabort = function () { reject(x.error || new Error('บันทึกในเครื่องไม่สำเร็จ')); };
+    });
+  }
+  /** ปิดยอดของรอบที่กำลังขาย = คิวเริ่ม 1 ใหม่ → ถามก่อน กันกดพลาดระหว่างวัน */
+  function closeAsk() {
+    var r = S.rd, date = S.dayDate || dayHome();
+    if (!S.token || !rdOn(r) || r.d !== date || S.syncing || S.act) return closeDayRun();
+    var o = rdOthers(r, S.eventId);
+    return ask('ปิดยอดวันที่ ' + thDate(date) + '?', 'ขายถึงคิว <b>' + r.n + '</b><br>' + (o.length ? 'คิวจะเริ่ม 1 ใหม่เมื่อปิดยอดงานนี้ด้วย: ' + esc(evNames(o)) : 'ปิดแล้ว บิลถัดไปจะเริ่มคิว <b>1</b>'), 'ปิดยอด').then(function (yes) { return yes ? closeDayRun() : null; });
+  }
+  /** ข้ามวันแล้วแต่เทียบกับ ERP ไม่ได้ (ไม่มีเน็ต / ERP ไม่รับบิล) → ให้จบรอบได้ ไม่งั้นยอดวันใหม่จะลงวันเก่า */
+  function closeFail(ev, date, o) {
+    var can = rdOn(S.rd) && S.rd.d === date && date < today();
+    if (can) { o.showDenyButton = true; o.denyButtonText = 'จบรอบนี้ ส่งยอดทีหลัง'; o.html += '<div class="note" style="text-align:left;margin-top:8px">ข้ามวันแล้ว: กด "จบรอบนี้" เพื่อเริ่มวันใหม่ บิลเก่ายังอยู่ในเครื่อง · มีเน็ตแล้วต้องกลับมากดปิดยอดวันที่ ' + thDate(date) + ' อีกครั้ง</div>'; }
+    return SW.fire(o).then(function (x) {
+      if (!x.isDenied) return;
+      return rdClose(ev, date).then(function () { render(); toast(S.rd.c ? 'จบรอบแล้ว บิลถัดไปเริ่มคิว 1' : 'คิวยังนับต่อ จนกว่าจะปิดยอด: ' + evNames(rdOthers(S.rd, ev))); });
+    });
   }
   function closeDayRun() {
     if (!S.token) { toast('ต้องใส่ PIN ก่อน จึงเทียบยอดกับ ERP ได้', true); return; }
     if (S.syncing) { toast('กำลังส่งข้อมูลอยู่ รอสักครู่แล้วกดอีกครั้ง', true); return; }
     if (S.act) return;
-    var date = S.dayDate || today(), evId = S.eventId, me = actStart('close');
+    var date = S.dayDate || dayHome(), evId = S.eventId, me = actStart('close');
     sync(false).then(function () { return Promise.all([getAll('bills'), getAll('voids')]); }).then(function (r) {
       var mine = r[0].filter(function (b) { return b.event_id === evId && b.sale_date === date && ownBill(b); });
       var ids = {}; mine.forEach(function (b) { ids[b.uuid] = 1; });
@@ -2260,14 +2452,14 @@
       var head = '<div class="cd-sum"><div>ในเครื่องนี้: <b>' + loc.bills + ' บิล · ' + money(loc.total) + ' บาท</b>' + (loc.voids ? ' (ยกเลิก ' + loc.voids + ')' : '') + '</div>';
       if (unsent) {
         actFail(me);
-        return SW.fire({ icon: 'warning', title: 'ยังส่งเข้า ERP ไม่ครบ', confirmButtonText: 'รับทราบ',
+        return closeFail(evId, date, { icon: 'warning', title: 'ยังส่งเข้า ERP ไม่ครบ', confirmButtonText: 'รับทราบ',
           html: head + '</div><div class="note' + (rej.length ? ' bad' : '') + '" style="text-align:left;margin-top:10px">ยังไม่ได้ส่ง ' + unsent + ' รายการ' +
             (rej.length ? ' · ERP ไม่รับ ' + rej.length + ' บิล: ' + esc(rej[0].sync_error) + ' — แจ้งเจ้าของร้าน' : ' · ' + esc(S.lastSyncMsg || 'เช็กเน็ต / เครื่อง ERP เปิดอยู่ไหม')) +
             '<br><b>อย่าเพิ่งกดยืนยันใบยอดขายใน ERP</b> — ส่งให้ครบก่อน (ไม่มีเน็ต: Export ไฟล์ทั้งงาน แล้วนำเข้าที่ ERP)</div>' });
       }
       return api('GET', '/day?event_id=' + evId + '&date=' + date).then(function (res) {
         if (!res.ok) actFail(me);
-        if (!res.ok) return SW.fire({ icon: 'error', title: 'เทียบยอดกับ ERP ไม่ได้', html: esc(res.error || 'เชื่อม ERP ไม่ได้') + '<br>บิลส่งครบแล้ว ลองกดอีกครั้งเมื่อเน็ตดีขึ้น', confirmButtonText: 'ตกลง' });
+        if (!res.ok) return closeFail(evId, date, { icon: 'error', title: 'เทียบยอดกับ ERP ไม่ได้', html: esc(res.error || 'เชื่อม ERP ไม่ได้') + '<br>บิลส่งครบแล้ว ลองกดอีกครั้งเมื่อเน็ตดีขึ้น', confirmButtonText: 'ตกลง' });
         var e = res.data, same = e.bills === loc.bills && Math.abs(e.total - loc.total) < 0.01;
         setAttn(evId, date, e.sheet && e.sheet.status === 'ATTENTION' ? e.sheet.message : null); if (S.view === 'day') render();
         var erpCh = {}; (e.payments || []).forEach(function (p) { erpCh[p.payment_channel_id] = p; });
@@ -2294,12 +2486,14 @@
              icon: same ? 'success' : 'warning', title: same ? 'ยอดตรงกับ ERP แล้ว' : 'ยอดไม่ตรงกับ ERP', width: 620, confirmButtonText: 'ตกลง',
             html: head + '<div>ERP ได้รับ: <b>' + e.bills + ' บิล · ' + money(e.total) + ' บาท</b>' + (e.voids ? ' (ยกเลิก ' + e.voids + ')' : '') + '</div></div>' +
             '<table class="t cd-t"><thead><tr><th>ช่องทาง</th><th class="n">ในเครื่อง</th><th class="n">ERP</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-            '<div class="note" style="text-align:left;margin-top:10px">' + sheetTxt + '</div>' +
+            '<div class="note" style="text-align:left;margin-top:10px">' + sheetTxt + '</div>' + rdMsg(evId, date) +
             (same ? '' : '<div class="note bad" style="text-align:left;margin-top:8px">ถ้าใช้ POS หลายเครื่องหรือเคยนำเข้าไฟล์ ยอด ERP จะมากกว่าเครื่องนี้ได้ · ถ้า ERP น้อยกว่า: กด "ส่งข้อมูลตอนนี้" แล้วเทียบอีกครั้ง หรือ Export ไฟล์ให้เจ้าของร้าน</div>') +
             (canPr ? '<div class="ds-stat note ok" role="status" style="margin-top:10px" hidden></div>' : '') });
         }
+        return rdClose(evId, date).then(function () {
         if (!same) { actFail(me); return show(); }
         return actDone(me).then(function () { return new Promise(function (r2s) { setTimeout(r2s, 900); }); }).then(show);   // ให้เห็นไอคอนสำเร็จบนปุ่มก่อน
+        });
       });
     }).catch(function (e) { actFail(me); toast('ปิดยอดไม่สำเร็จ: ' + e.message, true); });
   }
@@ -2308,7 +2502,7 @@
   function loadDay() {
     return getAll('bills').then(function (all) {
       S.dayBills = all.filter(function (b) { return b.event_id === S.eventId && b.sale_date === S.dayDate && ownBill(b); })
-        .sort(function (a, b) { return b.queue_no - a.queue_no; });
+        .sort(function (a, b) { return (b.rd || 1) - (a.rd || 1) || b.queue_no - a.queue_no; });
       S.eventBillCount = all.filter(function (b) { return b.event_id === S.eventId; }).length;
       S.errBills = all.filter(function (b) { return !b.synced && b.sync_error; });
       return Promise.all([prLoad(S.dayDate), kvGet(closeKey(S.eventId, S.dayDate)).then(function (v) { S.closed = v; })]);
@@ -2360,7 +2554,7 @@
   function lookOpen(id) {
     if (!S.token) { toast('ต้องใส่ PIN ก่อน จึงดูงานอื่นได้', true); return; }
     var e = S.events.filter(function (x) { return x.id === id; })[0]; if (!e) return;
-    S.look = { ev: e, date: today(), bills: null, sig: '', at: '', err: '', f: 'all', n: 0 };
+    S.look = { ev: e, date: sday(), bills: null, sig: '', at: '', err: '', f: 'all', n: 0 };
     go('look'); lookLoad();
   }
   function lookLoad(manual) {
@@ -2408,7 +2602,7 @@
   }
   /** บรรทัดที่ 2 ของแถวบิล: เวลา · ช่องทาง · สถานะ (เรื่องที่ต้องจัดการมาก่อนส่วนลด) */
   function billMeta(b, ro) {
-    var v = b.status === 'VOID', o = [hhmm(b.sold_at), '<span class="' + (b.payment_kind === 'CASH' ? 'c' : 'p') + '">' + esc(b.channel_name) + '</span>'];
+    var v = b.status === 'VOID', o = [(b.rd > 1 ? 'รอบ ' + b.rd + ' · ' : '') + hhmm(b.sold_at), '<span class="' + (b.payment_kind === 'CASH' ? 'c' : 'p') + '">' + esc(b.channel_name) + '</span>'];
     if (v) o.push('<span class="x">ยกเลิก' + (b.void_reason ? ': ' + esc(b.void_reason) : '') + '</span>');
     if (b.sync_error) o.push('<span class="x">ERP ไม่รับ: ' + esc(b.sync_error) + '</span>');
     else if (!ro && !b.synced) o.push('<span class="n">รอส่ง</span>');
@@ -2437,7 +2631,7 @@
     });
   }
   function viewDay() {
-    var bills = S.dayBills, isToday = S.dayDate === today();
+    var bills = S.dayBills, home = dayHome(), isHome = S.dayDate === home, isToday = isHome && home === today();   // เลยเที่ยงคืนแล้วยังไม่ปิดยอด: หน้าหลักคือวันที่เปิดขาย
     var unsent = bills.filter(function (b) { return !b.synced; }), voids = bills.filter(function (b) { return b.status === 'VOID'; });
     var dayRej = bills.filter(function (b) { return !b.synced && b.sync_error; });
     var f = S.dayFilter || 'all', shown = f === 'pending' ? unsent : f === 'void' ? voids : bills;
@@ -2450,7 +2644,7 @@
     // ---- ซ้าย
     var daysw = '<div class="row"><div class="dv-days"><button data-act="dayShift" data-d="-1" aria-label="วันก่อน">‹</button>' +
       '<div data-act="dayShift" data-d="0">' + (isToday ? 'วันนี้ · ' : '') + esc(thDate(S.dayDate)) + '</div><button data-act="dayShift" data-d="1" aria-label="วันถัดไป">›</button></div>' +
-      (isToday ? '<span class="muted small">กด ‹ › ดูวันอื่น</span>' : '<button class="btn" data-act="dayShift" data-d="0">กลับวันนี้</button>') + '</div>';
+      (isHome ? '<span class="muted small">กด ‹ › ดูวันอื่น</span>' : '<button class="btn" data-act="dayShift" data-d="0">' + (home === today() ? 'กลับวันนี้' : 'กลับรอบล่าสุด') + '</button>') + '</div>';
     var moneyHtml = dayMoney(bills);
     // แถวบิล 2 บรรทัดทุกแถว (26/12/2026 Sun: วันละ 300 บิล) · แตะที่รายการหรือ ⋯ = ดูบิลเต็ม
     var rows = shown.map(function (b) {
@@ -2554,7 +2748,7 @@
     switch (a) {
       case 'full': fullToggle(); return;
       case 'go':
-        if (d.v === 'day') { S.dayDate = today(); S.dayFilter = 'all'; loadDay().then(function () { go('day'); }); return; }
+        if (d.v === 'day') { S.dayDate = dayHome(); S.dayFilter = 'all'; loadDay().then(function () { go('day'); }); return; }
         if (d.v === 'events') { go('events'); loadEvents().then(render); return; }
         if (d.v === 'held') { loadHeld().then(function () { go('held'); }); return; }
         if (d.v === 'login') { S.pin = ''; S.pinMsg = ''; }
@@ -2572,7 +2766,7 @@
       case 'reloadEvents': loadEvents().then(render); return;
       case 'look': lookOpen(+d.id); return;
       case 'lookNow': lookLoad(true); return;
-      case 'lookShift': lookDate(+d.d === 0 ? today() : addDays(S.look.date, +d.d)); return;
+      case 'lookShift': lookDate(+d.d === 0 ? sday() : addDays(S.look.date, +d.d)); return;
       case 'lookFilter': S.look.f = d.v; render(); return;
       case 'lookBill': var lb = (S.look.bills || []).filter(function (x) { return x.uuid === d.u; })[0]; if (lb) billInfo(lb, true); return;
       case 'pickEvent':
@@ -2620,7 +2814,7 @@
       case 'clear':
         ask('ล้างบิลนี้?', 'รายการในบิลปัจจุบันจะถูกลบทั้งหมด', 'ล้างบิล', true).then(function (yes) { if (yes) { S.cart = []; S.disc = null; saveCart(); render(); } });
         return;
-      case 'hold': holdPopup(); return;
+      case 'hold': if (rdLate()) { rdRemind(); return; } holdPopup(); return;
       case 'holdOpen': holdOpen(d.u); return;
       case 'holdCancel': holdCancel(d.u); return;
       case 'holdPrint':
@@ -2632,6 +2826,7 @@
         toppingPopup(ln.menu_id, sel, ln.qty, +d.i); return;
       case 'disc': discountPopup(); return;
       case 'pay':
+        if (rdLate()) { rdRemind(); return; }
         var ch = S.pack.channels.filter(function (c) { return c.id === +d.id; })[0];
         if (!ch || !S.cart.length) return;
         S.pay = { channel: ch, recv: 0, mode: 'zero' };   // เริ่ม 0 ทุกครั้ง (11/12/2026)
@@ -2700,7 +2895,7 @@
         S.dayFilter = d.v;
         if (d.date && d.date !== S.dayDate) { S.dayDate = d.date; loadDay().then(render); return; }
         render(); return;
-      case 'dayShift': S.dayDate = +d.d === 0 ? today() : addDays(S.dayDate, +d.d); loadDay().then(render); return;
+      case 'dayShift': S.dayDate = +d.d === 0 ? dayHome() : addDays(S.dayDate, +d.d); loadDay().then(render); return;
       case 'void':
         var vb = S.dayBills.filter(function (x) { return x.uuid === d.u; })[0]; if (vb) voidPopup(vb); return;
     }
@@ -2744,7 +2939,7 @@
       if (S.token) { if (!r[8]) prRestore(); else if (!r[13]) prPush(); }
       cartsLoad(r[11]); S.taken = r[14] || ''; S.since = r[15] || '';
       var evId = r[3] || 0, cart = r[5];
-      return countPending().then(loadHeld).then(function () {
+      return countPending().then(rdLoad).then(loadHeld).then(function () {
         if (!evId) return null;
         return loadPack(evId, false).then(function () { return cartBoot(evId, cart);
         }, function () { return null; });
