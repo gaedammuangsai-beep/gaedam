@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20270101b';
+  var APP_VERSION = '20270101c';
   var app = document.getElementById('app');
   var sheetRoot = document.getElementById('sheet-root');
 
@@ -2344,17 +2344,18 @@
     return loadHeld().then(function () { var l = heldHere(); return l.length ? heldBlock(l) : mergeAsk(); }).catch(function (e) { toast('ปิดยอดไม่สำเร็จ: ' + e.message, true); });
   }
   // ---------- รวมบิลหลังเที่ยงคืนเข้าวันก่อน (1/1/2027 Sun): บิลที่แอปรุ่นเก่าขึ้นวันใหม่ตอน 0:00 ทั้งที่ยังไม่ปิดยอด
-  // นับเฉพาะบิลที่ขายต่อเนื่องจากคืนก่อน (ห่างกันไม่เกิน 4 ชม. และก่อน 6 โมงเช้า) ของวันที่ยังไม่ปิดยอดทั้งสองวัน
+  // นับเฉพาะบิลที่ขายต่อเนื่องจากคืนก่อน (ห่างกันไม่เกิน 4 ชม. และก่อน 6 โมงเช้า) 
+  // ปิดยอดไปแล้วก็รวมได้ ถ้าเป็นบิลของแอปรุ่นเก่า (ไม่มีเลขรอบ) หรือขายก่อนเวลาที่ปิดยอดวันก่อน · บิลที่ขายหลังปิดยอดในรุ่นใหม่ = รอบใหม่จริง ไม่ถาม
   function mergeFind(date) {
     var ev = S.eventId, nx = addDays(date, 1);
     return Promise.all([getAll('bills'), kvGet(closeKey(ev, date)), kvGet(closeKey(ev, nx))]).then(function (r) {
-      if (r[1] || r[2]) return null;
+      function mine(b) { return !b.rd || (r[1] ? b.sold_at <= r[1].closed_at : !r[2]); }
       function of(d) { return r[0].filter(function (b) { return b.event_id === ev && b.sale_date === d && ownBill(b); }).sort(function (a, b) { return a.sold_at < b.sold_at ? -1 : a.sold_at > b.sold_at ? 1 : 0; }); }
       function ms(s) { return new Date(s.replace(' ', 'T')).getTime(); }
       var old = of(date), next = of(nx), got = [], t;
       if (!old.length || !next.length) return null;
       t = ms(old[old.length - 1].sold_at);
-      next.every(function (b) { if (b.sold_at >= nx + ' 06:00:00' || ms(b.sold_at) - t > 4 * 3600e3) return false; t = Math.max(t, ms(b.sold_at)); got.push(b); return true; });
+      next.every(function (b) { if (!mine(b) || b.sold_at >= nx + ' 06:00:00' || ms(b.sold_at) - t > 4 * 3600e3) return false; t = Math.max(t, ms(b.sold_at)); got.push(b); return true; });
       return got.length ? { ev: ev, date: date, next: nx, old: old, got: got, left: next.length - got.length } : null;
     });
   }
